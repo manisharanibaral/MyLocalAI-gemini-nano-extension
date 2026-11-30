@@ -23,7 +23,6 @@
   // ===================== STATE =====================
   let firebaseServices = null;      // { sdk, app, ai } — created once per page (App Check can't be re-initialized)
   let deviceModel = { status: "unknown", vision: false, limits: null };
-  let cachedModel = null;           // { key, model } — reused so the SDK keeps a single on-device session
   let answerQueue = Promise.resolve();
   let lastInferenceSource = "";     // an sdk.InferenceSource value, for the footer label
   let lastAnswerReason = "";        // a REASONS value, e.g. "cloud-failed", for the footer label
@@ -50,6 +49,8 @@
   // In providers/firebase-cloud-deadline.js: a slow or silent cloud model can't hang the panel.
   const { runWithCloudDeadline, readStream, raceWithSignal } = window.MyLocalAIFirebaseCloudDeadline;
   const { TEXT_IO, VISION_IO, checkDeviceModel } = window.MyLocalAIFirebaseDevice;
+  // In providers/firebase-model-cache.js: one reused model for chat answers, another for JSON calls.
+  const { cachedModelFor, clearCachedModels } = window.MyLocalAIFirebaseModelCache;
 
   // ===================== LOADING =====================
   // Extension pages may only run scripts shipped with the extension; these are local files.
@@ -213,9 +214,7 @@
   async function getModel(settings, modeKey = ROUTES[currentRoute()].mode) {
     const { sdk, ai } = await ensureFirebaseServices();
     const params = buildModelParams(settings, modeKey, currentCloudModel());
-    const key = JSON.stringify(params);
-    if (cachedModel?.key !== key) cachedModel = { key, model: sdk.getGenerativeModel(ai, params) };
-    return cachedModel.model;
+    return cachedModelFor("chat", sdk, ai, params);
   }
 
   // ===================== MULTI-TURN → SINGLE PROMPT =====================
@@ -356,15 +355,16 @@
     // answers) is left out here: a slow thinking pass would hold up every next message.
     delete params.inCloudParams.generationConfig.thinkingConfig;
     params.onDeviceParams.promptOptions = output.devicePromptOptions;
-    // A separate model: the chat model's on-device session must not get the JSON constraint.
-    const result = await raceWithSignal(sdk.getGenerativeModel(ai, params).generateContent(prompt, { signal }), signal);
+    // A separate model from the chat's, reused between memory checks (see firebase-model-cache.js).
+    const model = cachedModelFor("json", sdk, ai, params);
+    const result = await raceWithSignal(model.generateContent(prompt, { signal }), signal);
     return result.response.text();
   }
 
   // "Free memory when idle": drop the model so its on-device session can be released.
   // The SDK has no public destroy(); the next answer rebuilds the model (and session) lazily.
   function unload() {
-    cachedModel = null;
+    clearCachedModels();
   }
 
   function throwIfAborted(signal) {
@@ -387,7 +387,7 @@
       if (route.usesCloud) await loadRemoteModelNames();
       if (!route.usesCloud) stopRemoteModelNames();
       if (!route.usesCloud) await requireDeviceModel(settings, showProgress);
-      cachedModel = null; // settings may have changed (Apply & Restart)
+      clearCachedModels(); // settings may have changed (Apply & Restart)
       await getModel(settings);
     } catch (err) {
       lastSetupError = err.code || err.message;

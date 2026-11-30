@@ -5,5 +5,6 @@ import "./regression/responses.mjs";
 import "./regression/screenshots-and-context.mjs";
 import "./regression/settings-and-switcher.mjs";
 import "./regression/security.mjs";
+import "./regression/firebase-model-cache.mjs";
 
 console.log("Regression checks passed");

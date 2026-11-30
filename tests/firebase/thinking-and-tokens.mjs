@@ -23,7 +23,7 @@ function loadProvider(sandbox) {
   for (const file of [
     "providers/firebase-prompt.js", "providers/firebase-settings.js", "providers/firebase-routing.js",
     "providers/firebase-shrink.js", "providers/firebase-help.js", "providers/firebase-cloud-deadline.js",
-    "providers/firebase-device.js", "providers/firebase-backend.js",
+    "providers/firebase-device.js", "providers/firebase-model-cache.js", "providers/firebase-backend.js",
   ]) {
     vm.runInNewContext(read(file), sandbox);
   }

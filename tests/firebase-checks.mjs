@@ -22,13 +22,13 @@ const deadlineJs = read("providers/firebase-cloud-deadline.js");
 const deviceJs = read("providers/firebase-device.js");
 // firebase-backend.js uses the helpers that sidebar.html loads just before it.
 const loadProvider = (sandbox) => {
-  for (const helper of [promptJs, settingsJs, routingJs, shrinkJs, helpJs, deadlineJs, deviceJs]) vm.runInNewContext(helper, sandbox);
+  for (const helper of [promptJs, settingsJs, routingJs, shrinkJs, helpJs, deadlineJs, deviceJs, read("providers/firebase-model-cache.js")]) vm.runInNewContext(helper, sandbox);
   vm.runInNewContext(backendJs, sandbox);
   return sandbox.window.MYLOCALAI_PROVIDERS.firebase;
 };
 
 // ===== New files exist; the extension root stays free of package.json =====
-for (const file of ["providers/firebase-backend.js", "providers/firebase-settings.js", "providers/firebase-routing.js", "providers/firebase-shrink.js", "providers/firebase-help.js", "providers/firebase-cloud-deadline.js", "providers/firebase-device.js", "firebase-settings.example.js", "vendor/firebase-ai.js",
+for (const file of ["providers/firebase-backend.js", "providers/firebase-settings.js", "providers/firebase-routing.js", "providers/firebase-shrink.js", "providers/firebase-help.js", "providers/firebase-cloud-deadline.js", "providers/firebase-device.js", "providers/firebase-model-cache.js", "firebase-settings.example.js", "vendor/firebase-ai.js",
   "tools/firebase-bundle/package.json", "tools/firebase-bundle/entry.js", "docs/HACKATHON_RULES.md"]) {
   assert.ok(exists(file), `${file} should exist`);
 }
@@ -73,7 +73,7 @@ if (canZip) {
   console.warn("! zip/unzip not installed: the zip contents were not checked");
 }
 for (const file of ["providers/firebase-backend.js", "providers/firebase-prompt.js", "providers/firebase-settings.js",
-  "providers/firebase-routing.js", "providers/firebase-shrink.js", "providers/firebase-help.js", "providers/firebase-cloud-deadline.js", "providers/firebase-device.js", "vendor/firebase-ai.js", "sidebar.html", ...sidebarPaths, "config.js", "manifest.json"]) {
+  "providers/firebase-routing.js", "providers/firebase-shrink.js", "providers/firebase-help.js", "providers/firebase-cloud-deadline.js", "providers/firebase-device.js", "providers/firebase-model-cache.js", "vendor/firebase-ai.js", "sidebar.html", ...sidebarPaths, "config.js", "manifest.json"]) {
   assert.ok(exists(`${dist}${file}`), `dist should ship ${file}`);
 }
 {
@@ -149,7 +149,7 @@ assert.match(bundle, /firebaseremoteconfig\.googleapis\.com/, "the bundled SDK i
   assert.match(entryJs, /onConfigUpdate,\s*\n\s*activate,/, "the bundle exposes onConfigUpdate and activate");
   assert.match(bundle, /firebaseremoteconfigrealtime\.googleapis\.com/, "the bundled SDK includes real-time Remote Config");
 }
-for (const call of ["sdk.initializeApp(", "sdk.getAI(", "new sdk.GoogleAIBackend()", "sdk.getGenerativeModel(",
+for (const call of ["sdk.initializeApp(", "sdk.getAI(", "new sdk.GoogleAIBackend()",
   ".generateContentStream(", "sdk.initializeAppCheck(", ".initializeDeviceModel("]) {
   assert.ok(backendJs.includes(call), `firebase-backend.js should call ${call}`);
 }
@@ -192,7 +192,7 @@ assert.ok(sidebarJs.indexOf("function streamOllama(") < sidebarJs.indexOf("funct
   const backendTag = sidebarHtml.indexOf('src="providers/firebase-backend.js"');
   const sidebarTag = sidebarHtml.indexOf('src="sidebar/');
   assert.ok(configTag < backendTag && backendTag < sidebarTag, "firebase-backend.js loads after config.js, before the sidebar scripts");
-  for (const helper of ["firebase-prompt", "firebase-settings", "firebase-routing", "firebase-cloud-deadline", "firebase-device"]) {
+  for (const helper of ["firebase-prompt", "firebase-settings", "firebase-routing", "firebase-cloud-deadline", "firebase-device", "firebase-model-cache"]) {
     const tag = sidebarHtml.indexOf(`src="providers/${helper}.js"`);
     assert.ok(tag > configTag && tag < backendTag, `${helper}.js loads before firebase-backend.js, which reads it at load time`);
   }
