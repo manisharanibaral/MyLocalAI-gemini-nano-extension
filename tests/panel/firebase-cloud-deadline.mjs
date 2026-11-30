@@ -62,6 +62,23 @@ for (const cloudHangs of ["request", "stream"]) {
   assert.deepEqual(calls.json.map((call) => call.params.mode), [InferenceMode.PREFER_IN_CLOUD, InferenceMode.ONLY_ON_DEVICE],
     "the structured-output call gets the same deadline and fallback");
 }
+{
+  // The memory tool must wait longer than the provider's cloud deadline (plus Nano's retry).
+  // It used to give up after 30 s, so a slow cloud model was cancelled and nothing was saved.
+  const { panel } = await hangingCloudPanel({ cloudHangs: "request", deadlineMs: 60000 });
+  const cloudDeadline = panel.evaluate("window.MyLocalAIFirebaseCloudDeadline.timing.cloudFirstTextMs");
+  assert.ok(panel.evaluate("MEMORY_TOOL_TIMEOUT_MS") > cloudDeadline,
+    "the memory tool outlasts the cloud deadline, so a slow cloud answer is not thrown away");
+}
+{
+  // A silent cloud and no Nano to fall back to: the memory check fails, and the user is told so.
+  const { panel, calls } = await hangingCloudPanel({ cloudHangs: "request", deviceStatus: "unavailable" });
+  await panel.evaluate('sendMessage("I am a doctor")');
+  await until(() => calls.json.length >= 1, "the memory tool call");
+  const noteTexts = () => panel.element("#messages").children.filter((c) => c.className === "msg-note").map((c) => c.textContent);
+  await until(() => noteTexts().some((t) => /Couldn't check this message for memories/.test(t)), "the memory failure note");
+  assert.match(noteTexts().find((t) => /memories/.test(t)), /Nothing was saved/, "a failed memory check is never silent");
+}
 
 // ===================== CLOUD FIRST WITHOUT NANO: A CLEAR ERROR, NOT A HANG =====================
 {

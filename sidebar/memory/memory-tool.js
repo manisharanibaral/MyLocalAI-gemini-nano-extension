@@ -15,37 +15,47 @@ const MEMORY_TOOL_SCHEMA = {
     title: { type: "string", maxLength: MAX_MEMORY_TITLE_CHARS },
     description: { type: "string", maxLength: MAX_MEMORY_DESCRIPTION_CHARS },
   },
-  required: ["action"],
+  // Only the two fields every save needs are required: each extra required field is one more
+  // thing a small model can get wrong. "description" stays required because with only "action"
+  // required, gemini-3.5-flash-lite answered {"action":"create"} with nothing to save.
+  // "id" is only for update/delete, and a missing title is made from the description
+  // (memoryTitleFromDescription).
+  // A "none" reply sends "" (the prompt says so), so the required field costs no made-up text.
+  required: ["action", "description"],
   additionalProperties: false,
 };
 
-// Most messages ("explain HTTPS") say nothing about the user. Skipping those saves a whole
-// extra model call, which on Gemini Nano costs memory and battery.
+// A cheap word test before the model call, which on Gemini Nano costs memory and battery.
 function mightBeAboutUser(text) {
   return /\b(i|i'm|im|i've|i'd|i'll|my|me|mine|myself|remember|forget|call me)\b/i.test(text);
 }
 
 function buildMemoryToolPrompt(userText, memories) {
-  const saved = memories.length
-    ? memories.map(m => `${m.id}: ${m.title} — ${m.description}`).join("\n")
-    : "(none yet)";
+  const saved = memories.length ? memories.map(savedMemoryLine).join("\n") : "(none yet)";
   return [
-    "You keep a short memory of lasting facts about the user, so later chats can be more helpful.",
-    "Read the user's message and choose ONE action:",
-    '- "create": it reveals a lasting fact (name, job, location, preferences, goals, ongoing projects, how they like answers) or asks you to remember something.',
-    '- "update": it changes a saved fact (use that id).',
-    '- "delete": it asks you to forget a saved fact, or shows one is wrong (use that id).',
-    '- "none": anything else, including one-off questions, facts about other people, passwords or card numbers, and facts already saved.',
-    "Write the title as 2-5 words and the description as one short sentence about the user.",
+    // Kept short: this runs after many messages, often on Gemini Nano, so every token costs.
+    "You keep a short memory of lasting facts about the user. Pick ONE action:",
+    "create: new lasting fact (name, job, place, preference, goal, project, etc.) ",
+    "update: changes a saved fact (give id).",
+    "delete: forget a saved fact, or it is wrong (give id).",
+    "none: anything else (one-off questions, other people, passwords, card numbers, already saved).",
     "",
-    "Saved memories:",
+    "Saved:",
     saved,
     "",
-    "User's message:",
+    "Message:",
     `"""\n${userText.slice(0, MAX_MEMORY_INPUT_CHARS)}\n"""`,
     "",
-    'Reply with JSON only, for example {"action":"create","title":"Preferred language","description":"Prefers answers in Python."}',
+    'JSON only. description = one short sentence ("" for none); title optional (2-5 words). Example: {"action":"create","description":"Prefers answers in Python."}',
   ].join("\n");
+}
+
+// One memory in the tool prompt's "Saved" list: "id: title". The full description is left
+// out to save tokens; a memory without a title shows its description, cut short instead.
+function savedMemoryLine(memory) {
+  const title = String(memory.title ?? "").trim();
+  const label = title || String(memory.description ?? "").trim().slice(0, MAX_SAVED_MEMORY_HINT_CHARS);
+  return `${memory.id}: ${label}`;
 }
 
 // Models wrap JSON in prose or ``` fences now and then, so take the first {...} object.
@@ -60,12 +70,21 @@ function parseMemoryToolCall(text) {
     return { action: "none" };
   }
   if (!call || !MEMORY_TOOL_ACTIONS.includes(call.action)) return { action: "none" };
+  const description = typeof call.description === "string" ? call.description : "";
+  const title = typeof call.title === "string" && call.title.trim() ? call.title : memoryTitleFromDescription(description);
   return {
     action: call.action,
     id: typeof call.id === "string" ? call.id.trim() : "",
-    title: typeof call.title === "string" ? call.title : "",
-    description: typeof call.description === "string" ? call.description : "",
+    title,
+    description,
   };
+}
+
+// The title is optional for the model, but the store and Memory panel need one:
+// use the description's first few words. "" stays "", so an empty call is still refused.
+function memoryTitleFromDescription(description) {
+  const words = String(description).replace(/[.!?]+$/, "").trim().split(/\s+/).filter(Boolean);
+  return words.slice(0, 5).join(" ").slice(0, MAX_MEMORY_TITLE_CHARS);
 }
 
 // Runs a parsed call against the store. Returns { action, ok, memory?, error? }.
@@ -83,30 +102,122 @@ function applyMemoryToolCall(call, chatId = null) {
   }
 }
 
+// ===================== THE MEMORY CHECK: ONE EXPLICIT STATE MACHINE =====================
+// Each message the user sends gets one check, which moves through these stages:
+//
+//   start ──► skipped                       (learning off, no model, or nothing about the user)
+//   start ──► asking ──► applying ──► done  (the model answered; its call ran against the store)
+//                │
+//                └──► failed                (the model call failed or timed out)
+//
+// Checks run in the background and may overlap, so each has its own record. lastMemoryCheck
+// is the newest one: the debug panel shows it, so "why wasn't it saved?" needs no console.
+const MEMORY_CHECK_TRANSITIONS = {
+  start: ["skipped", "asking"],
+  asking: ["applying", "failed"],
+  applying: ["done"],
+  skipped: [],
+  failed: [],
+  done: [],
+};
+
+let lastMemoryCheck = null;
+
+function startMemoryCheck(chatId) {
+  lastMemoryCheck = { stage: "start", chatId, detail: "" };
+  return lastMemoryCheck;
+}
+
+// Returns false (and logs) when the diagram does not allow the move; the stage is unchanged.
+// detail says why it ended (skip reason, error, or the action taken).
+function moveMemoryCheck(check, next, detail = "") {
+  if (!MEMORY_CHECK_TRANSITIONS[check.stage]?.includes(next)) {
+    logError(`Memory check cannot go from "${check.stage}" to "${next}"`);
+    return false;
+  }
+  check.stage = next;
+  check.detail = detail;
+  logDebug(`Memory check: ${next}${detail ? ` (${detail})` : ""}`);
+  refreshDebugPanel();
+  return true;
+}
+
+function describeMemoryCheck() {
+  if (!lastMemoryCheck) return "—";
+  return lastMemoryCheck.detail ? `${lastMemoryCheck.stage} · ${lastMemoryCheck.detail}` : lastMemoryCheck.stage;
+}
+
+// Why a message gets no model call at all, or "" when it should be checked.
+// Most messages ("explain HTTPS") say nothing about the user, and skipping them saves a call.
+function memoryCheckSkipReason(userText) {
+  if (!isMemoryLearningEnabled()) return "learning off";
+  if (!activeBackend) return "no model";
+  if (!mightBeAboutUser(userText)) return "not about the user";
+  return "";
+}
+
+// Notes go only to the chat the message was sent in; the user may have switched chats since.
+function noteInChat(chatId, text) {
+  if (chatId === currentSessionId) appendChatNote(text);
+}
+
 // ===================== AFTER EACH MESSAGE =====================
 // Only the text the user typed is used, never selected text, page text or screenshots: a web
 // page must not be able to plant memories about the user.
 async function learnFromMessage(userText, chatId) {
-  if (!isMemoryLearningEnabled() || !activeBackend || !mightBeAboutUser(userText)) return;
-  let call;
-  try {
-    const answer = await askActiveBackendForJson(buildMemoryToolPrompt(userText, readMemories()), MEMORY_TOOL_SCHEMA);
-    call = parseMemoryToolCall(answer);
-  } catch (err) {
-    logWarn("Memory tool failed:", err.message);
+  const check = startMemoryCheck(chatId);
+  const skipReason = memoryCheckSkipReason(userText);
+  if (skipReason) {
+    moveMemoryCheck(check, "skipped", skipReason);
     return;
   }
+
+  moveMemoryCheck(check, "asking");
+  let call;
+  try {
+    call = await askModelForMemoryCall(userText);
+  } catch (err) {
+    logWarn("Memory tool failed:", err.message);
+    moveMemoryCheck(check, "failed", err.message);
+    noteInChat(chatId, memoryFailedMessage(err));
+    return;
+  }
+
+  moveMemoryCheck(check, "applying", call.action);
   const result = applyMemoryToolCall(call, chatId);
-  if (chatId === currentSessionId) reportMemoryResult(result);
+  moveMemoryCheck(check, "done", memoryResultDetail(result));
+  if (result.action !== "none" && !result.ok) logWarn("Memory tool call refused:", result.error, call);
+  const note = memoryResultMessage(result);
+  if (note) noteInChat(chatId, note);
   refreshMemoryPanel();
 }
 
+// The wait must outlast a provider's own cloud deadline (see MEMORY_TOOL_TIMEOUT_MS).
+async function askModelForMemoryCall(userText) {
+  const prompt = buildMemoryToolPrompt(userText, readMemories());
+  const answer = await askActiveBackendForJson(prompt, MEMORY_TOOL_SCHEMA, { timeoutMs: MEMORY_TOOL_TIMEOUT_MS });
+  return parseMemoryToolCall(answer);
+}
+
+function memoryResultDetail(result) {
+  if (result.action === "none") return "nothing to save";
+  return result.ok ? `${result.action}d` : `${result.action} refused: ${result.error}`;
+}
+
 // Saving and forgetting are shown in the chat, so nothing is learned behind the user's back.
-function reportMemoryResult(result) {
-  if (result.ok && result.action === "create") appendChatNote(`🧠 Remembered: ${result.memory.title}`);
-  else if (result.ok && result.action === "update") appendChatNote(`🧠 Memory updated: ${result.memory.title}`);
-  else if (result.ok && result.action === "delete") appendChatNote(`🧠 Forgot: ${result.memory.title}`);
-  else if (result.error === "full") appendChatNote(memoryFullMessage());
+// Returns the note's text, or "" when there is nothing to tell.
+function memoryResultMessage(result) {
+  if (result.ok && result.action === "create") return `🧠 Remembered: ${result.memory.title}`;
+  if (result.ok && result.action === "update") return `🧠 Memory updated: ${result.memory.title}`;
+  if (result.ok && result.action === "delete") return `🧠 Forgot: ${result.memory.title}`;
+  if (result.error === "full") return memoryFullMessage();
+  return "";
+}
+
+// A failed check is shown too: with "Learn about me" on, silence reads as "nothing to save".
+function memoryFailedMessage(err) {
+  const reason = err?.name === "TimeoutError" ? "the model took too long to answer" : (err?.message || "unknown error");
+  return `🧠 Couldn't check this message for memories (${reason}). Nothing was saved; you can add it with Memory → + Add.`;
 }
 
 function memoryFullMessage() {

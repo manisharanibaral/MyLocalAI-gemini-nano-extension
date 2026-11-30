@@ -73,9 +73,31 @@ const fullMemories = (count) => JSON.stringify(Array.from({ length: count }, (_,
   assert.equal(parse("Sure! I will remember that.").action, "none", "prose is no call");
   assert.equal(parse('{"action":"drop_table"}').action, "none", "unknown actions are ignored");
   assert.equal(parse("{broken").action, "none");
+  const noTitle = parse('{"action":"create","description":"Works as a night shift nurse."}');
+  assert.equal(noTitle.title, "Works as a night shift", "a missing title is made from the description's first words");
+  assert.equal(noTitle.id, "", "a missing id is read as empty");
+  assert.equal(parse('{"action":"create","title":"  ","description":"Likes tea."}').title, "Likes tea",
+    "a blank title is filled too");
+  assert.equal(parse('{"action":"create","title":"Job","description":"Is a nurse."}').title, "Job", "a given title is kept");
+  assert.equal(parse('{"action":"create"}').title, "", "no description gives no title, so the store still refuses it");
   assert.equal(panel.evaluate('mightBeAboutUser("Explain how HTTPS works")'), false, "general questions skip the tool");
   assert.equal(panel.evaluate(`mightBeAboutUser("I'm a nurse")`), true);
   assert.equal(panel.evaluate('mightBeAboutUser("please forget my city")'), true);
+}
+
+// ===================== THE TOOL PROMPT: SAVED LIST IS SHORT =====================
+{
+  const { panel } = await ollamaPanel();
+  const longDescription = "Works night shifts as a nurse at the city hospital and studies medicine on weekends.";
+  const prompt = panel.evaluate(`buildMemoryToolPrompt("I am a nurse", ${JSON.stringify([
+    { id: "m1", title: "Job", description: longDescription },
+    { id: "m2", title: "", description: longDescription },
+  ])})`);
+  assert.match(prompt, /^m1: Job$/m, "a memory with a title is listed by id and title only");
+  const hint = panel.evaluate("MAX_SAVED_MEMORY_HINT_CHARS");
+  assert.match(prompt, new RegExp(`^m2: ${longDescription.slice(0, hint)}$`, "m"),
+    "a memory without a title shows its description, cut to the limit");
+  assert.equal(prompt.includes(longDescription), false, "no full description is sent");
 }
 
 // ===================== AFTER A MESSAGE THE MODEL CAN SAVE A MEMORY =====================
@@ -168,6 +190,66 @@ const fullMemories = (count) => JSON.stringify(Array.from({ length: count }, (_,
   const { panel } = await ollamaPanel({ storage: { sysPrompt: "Be formal." } });
   assert.equal(panel.evaluate("getSystemPrompt()"), "Be formal.");
   assert.equal(panel.evaluate('getSystemPrompt("ollama")'), `Be formal.\n\n${panel.evaluate('modelIdentityLine("ollama")')}`);
+}
+
+// ===================== THE MEMORY CHECK'S EXPLICIT STAGES =====================
+{
+  // start → asking → applying → done, and the debug text says what happened.
+  const { panel } = await ollamaPanel({ memoryCall: { action: "create", title: "Job", description: "Is a doctor." } });
+  assert.equal(panel.evaluate("describeMemoryCheck()"), "—", "no check has run yet");
+  await panel.evaluate(`learnFromMessage("I am a doctor", currentSessionId)`);
+  assert.equal(panel.evaluate("lastMemoryCheck.stage"), "done");
+  assert.equal(panel.evaluate("describeMemoryCheck()"), "done · created");
+}
+{
+  // Each skip reason ends in "skipped", with no model call.
+  const { ollama, panel } = await ollamaPanel({ memoryCall: { action: "create", title: "X", description: "Y." } });
+  await panel.evaluate(`learnFromMessage("Explain HTTPS", currentSessionId)`);
+  assert.equal(panel.evaluate("describeMemoryCheck()"), "skipped · not about the user");
+  panel.evaluate("setMemoryLearningEnabled(false)");
+  await panel.evaluate(`learnFromMessage("I am a doctor", currentSessionId)`);
+  assert.equal(panel.evaluate("describeMemoryCheck()"), "skipped · learning off");
+  panel.evaluate("setMemoryLearningEnabled(true)");
+  assert.equal(ollama.memoryBodies.length, 0, "skipped checks never call the model");
+}
+{
+  // A failed model call ends in "failed" and tells the user in the chat.
+  const { panel } = await ollamaPanel();
+  panel.evaluate('askActiveBackendForJson = async () => { throw new Error("boom"); }');
+  await panel.evaluate(`learnFromMessage("I am a doctor", currentSessionId)`);
+  assert.equal(panel.evaluate("describeMemoryCheck()"), "failed · boom");
+  assert.ok(notes(panel).some((t) => /Couldn't check this message for memories \(boom\)/.test(t)), "the failure is shown");
+}
+{
+  // Seen with gemini-3.5-flash-lite: {"action":"create"} with no title or description.
+  // The schema requires action + description, and a refused call is shown and logged, not silent.
+  const { ollama, panel } = await ollamaPanel({ memoryCall: { action: "create" } });
+  await panel.evaluate(`learnFromMessage("I am a software developer", currentSessionId)`);
+  assert.equal(panel.evaluate("describeMemoryCheck()"), "done · create refused: empty");
+  assert.ok(panel.logs.warn.some((line) => /Memory tool call refused: empty/.test(line)), "the console says why");
+  assert.deepEqual(ollama.memoryBodies[0].format.required, ["action", "description"],
+    "only action and description are required; id and title are optional");
+  const toolPrompt = ollama.memoryBodies[0].messages[0].content;
+  assert.match(toolPrompt, /title optional/, "the prompt says the title may be left out");
+  assert.match(toolPrompt, /\(""\s*for none\)/, "a none reply sends an empty description, not a made-up one");
+  assert.ok(toolPrompt.length < 900, `the tool prompt stays short to save tokens (was ${toolPrompt.length} chars)`);
+}
+{
+  // A create with no title is still saved: the title comes from the description.
+  const { panel } = await ollamaPanel({ memoryCall: { action: "create", description: "Is a software developer." } });
+  await panel.evaluate(`learnFromMessage("I am a software developer", currentSessionId)`);
+  assert.equal(panel.evaluate("describeMemoryCheck()"), "done · created");
+  assert.equal(stored(panel)[0].title, "Is a software developer", "the made-up title is saved");
+}
+{
+  // Moves the diagram does not allow are refused and logged; the stage stays as it was.
+  const { panel } = await ollamaPanel();
+  panel.evaluate('globalThis.testCheck = startMemoryCheck("c1")');
+  assert.equal(panel.evaluate('moveMemoryCheck(testCheck, "done")'), false, "start cannot jump to done");
+  assert.equal(panel.evaluate("testCheck.stage"), "start");
+  assert.equal(panel.evaluate('moveMemoryCheck(testCheck, "skipped", "x")'), true);
+  assert.equal(panel.evaluate('moveMemoryCheck(testCheck, "asking")'), false, "a finished check never restarts");
+  assert.ok(panel.logs.error.some((line) => /Memory check cannot go from "start" to "done"/.test(line)));
 }
 
 // ===================== GEMINI NANO: TOOL CALL AND A NEW CHAT WITH THE NEW MEMORY =====================

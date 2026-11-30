@@ -86,7 +86,8 @@ const LONG_DOCUMENT = "The quarterly report covers revenue, hiring and risks. ".
   assert.deepEqual(params.onDeviceParams.promptOptions.responseConstraint, schema, "Nano gets the full JSON schema");
   assert.equal(params.inCloudParams.generationConfig.responseMimeType, "application/json", "the cloud is asked for JSON");
   const cloudSchema = params.inCloudParams.generationConfig.responseSchema;
-  assert.deepEqual(cloudSchema.required, ["action"]);
+  assert.deepEqual(cloudSchema.required, ["action", "description"],
+    "only action and description are required, so a small cloud model has fewer fields to get wrong");
   assert.deepEqual(cloudSchema.properties.action.enum, schema.properties.action.enum, "the action list reaches the cloud");
   assert.equal("additionalProperties" in cloudSchema, false, "keywords the cloud schema rejects are left out");
   assert.equal("maxLength" in cloudSchema.properties.title, false);

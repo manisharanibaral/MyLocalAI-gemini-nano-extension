@@ -1,5 +1,6 @@
 // A small box above the prompt bar that shows what the panel is doing right now: which AI
-// answers, the two state machines (core/panel-state.js, core/backend-state.js) and token use.
+// answers, the state machines (core/panel-state.js, core/backend-state.js, the memory check in
+// memory/memory-tool.js) and token use.
 // Off by default (Settings → Developer). In a demo it shows an answer moving from on-device to
 // the cloud live; while developing it shows a stuck state at a glance.
 "use strict";
@@ -34,7 +35,8 @@ function setDebugPanelOn(on) {
   refreshDebugPanel();
 }
 
-// Called whenever something it shows changes: setPanelState, setBackendState, updateTokenInfo.
+// Called whenever something it shows changes: setPanelState, setBackendState, updateTokenInfo,
+// moveMemoryCheck.
 function refreshDebugPanel() {
   debugPanel.classList.toggle("hidden", !debugPanelOn);
   if (!debugPanelOn) return;
@@ -49,6 +51,7 @@ function debugPanelRows() {
     ["Model", backendState],
     ["Panel", panelState],
     ["Tokens", tokenInfo.textContent || "—"],
+    ["Memory", describeMemoryCheck()],
   ]);
   const providerRows = isProviderActive() && externalProvider.debugRows ? externalProvider.debugRows() : [];
   for (const [label, value] of providerRows) rows.set(label, value);

@@ -112,6 +112,9 @@ const MAX_MEMORIES = 80;
 const MAX_MEMORY_TOTAL_CHARS = 6000;
 const MAX_MEMORY_TITLE_CHARS = 60;
 const MAX_MEMORY_DESCRIPTION_CHARS = 240;
+// The memory tool's "Saved" list shows each memory's title; one without a title shows its
+// description cut to this length. Enough to spot a duplicate or pick an id, at few tokens.
+const MAX_SAVED_MEMORY_HINT_CHARS = 60;
 // Only this much of a message is shown to the memory tool; long pastes are rarely about the user.
 const MAX_MEMORY_INPUT_CHARS = 1000;
 

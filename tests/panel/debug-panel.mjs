@@ -26,7 +26,7 @@ function turnOn(panel, on = true) {
   turnOn(panel);
   assert.equal(isShown(panel), true);
   assert.equal(panel.evaluate('localStorage.getItem("debugPanel")'), "1", "the choice is remembered");
-  assert.deepEqual(Object.keys(rows(panel)), ["AI", "Model", "Panel", "Tokens"]);
+  assert.deepEqual(Object.keys(rows(panel)), ["AI", "Model", "Panel", "Tokens", "Memory"]);
   assert.equal(rows(panel).AI, "Gemini Nano · on-device");
   assert.equal(rows(panel).Model, "ready");
   assert.equal(rows(panel).Panel, "idle");
@@ -38,6 +38,7 @@ function turnOn(panel, on = true) {
   await sending;
   assert.equal(rows(panel).Panel, "idle", "and the panel going back to idle");
   assert.match(rows(panel).Tokens, /tokens/, "token use is the footer's own count");
+  assert.equal(rows(panel).Memory, "skipped · not about the user", "it shows why the memory check did nothing");
 
   turnOn(panel, false);
   assert.equal(isShown(panel), false);
@@ -63,10 +64,10 @@ function turnOn(panel, on = true) {
 
   await panel.evaluate('sendMessage("Hi there")');
   assert.match(rows(panel).AI, /On-device · Gemini Nano/);
-  assert.match(rows(panel).Tokens, /^~\d+ in \(estimate\)$/, "Nano's token use is an estimate, and says so");
+  assert.match(rows(panel).Tokens, /^≈\d+ in \(estimate\)$/, "Nano's token use is an estimate, marked with ≈");
 
   await panel.evaluate(`sendMessage(${JSON.stringify("A long report. ".repeat(2500))})`);
   assert.match(rows(panel).AI, /Cloud · .* too long for on-device/, "the switch to the cloud shows up, with the reason");
   assert.equal(rows(panel).Tokens, "120 in · 8 out (cloud count)", "the cloud's own token count");
-  assert.deepEqual(Object.keys(rows(panel)), ["AI", "Model", "Panel", "Tokens", "Route"], "provider rows keep the sidebar's order");
+  assert.deepEqual(Object.keys(rows(panel)), ["AI", "Model", "Panel", "Tokens", "Memory", "Route"], "provider rows keep the sidebar's order");
 }
