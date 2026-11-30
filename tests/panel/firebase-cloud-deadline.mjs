@@ -99,3 +99,13 @@ for (const cloudHangs of ["request", "stream"]) {
   assert.match(chips(panel).at(-1).textContent, /Cloud · gemini-3\.5-flash-lite/, "answered by the cloud");
   assert.equal(panel.logs.warn.some((line) => /Gemini Nano answers instead/.test(line)), false, "the deadline did not fire late");
 }
+
+// ===================== THE DEFAULT WAIT IS ONE MINUTE =====================
+// Cold cloud models can take well over 20 s to start; a shorter default sent good answers to Nano.
+{
+  const { sdk } = fakeFirebaseSdk();
+  const panel = bootPanel(firebasePanelOptions(sdk, { firebaseRoute: "prefer-cloud", firebaseCloudSwitch: "on" }));
+  await until(() => panel.evaluate("activeBackend") === "firebase", "the Firebase provider");
+  assert.equal(panel.evaluate("window.MyLocalAIFirebaseCloudDeadline.timing.cloudFirstTextMs"), 60000,
+    "the cloud gets 60 seconds to show its first text");
+}

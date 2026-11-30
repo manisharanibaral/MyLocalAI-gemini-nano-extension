@@ -15,7 +15,9 @@
   "use strict";
 
   // Tests lower this; it is read on every request, never copied.
-  const timing = { cloudFirstTextMs: 25000 };
+  // One minute: a cold cloud model can take well over 20 s to start, and a shorter
+  // deadline sent good answers to Nano too early.
+  const timing = { cloudFirstTextMs: 60000 };
 
   // The deadline's explicit states. Only "waiting" can move, and only once:
   //   waiting → answering   (first text arrived: the cloud is alive, no more deadline)
