@@ -23,7 +23,27 @@
     none: "", tooLongForDevice: "too-long", tooLongAndCloudOff: "too-long-no-cloud", cloudFailed: "cloud-failed",
     shrunkOnDevice: "shrunk-on-device", // the long text was summarised on this device first (firebase-shrink.js)
     cloudTimedOut: "cloud-timed-out",   // the cloud sent no text in time, so Nano answered (firebase-cloud-deadline.js)
+    cloudStalled: "cloud-stalled",      // the cloud went quiet half-way, so its answer is cut off (firebase-cloud-deadline.js)
   };
+
+  // How firebase-cloud-deadline.js ended a cloud answer. Named here, next to REASONS, because
+  // each one decides the answer's reason (REASON_AFTER_FALLBACK); this file loads first.
+  const FALLBACK = {
+    none: "none",           // the request's own route answered normally
+    timedOut: "timed-out",  // the cloud sent no text in time, so Nano answered
+    failed: "failed",       // the cloud failed before any text, so Nano answered
+    stalled: "stalled",     // the cloud went quiet half-way; its text so far is the answer
+  };
+  const REASON_AFTER_FALLBACK = {
+    [FALLBACK.timedOut]: REASONS.cloudTimedOut,
+    [FALLBACK.failed]: REASONS.cloudFailed,
+    [FALLBACK.stalled]: REASONS.cloudStalled,
+  };
+
+  // True when Gemini Nano wrote the answer in place of the cloud model.
+  function nanoAnsweredInstead(fallback) {
+    return fallback === FALLBACK.timedOut || fallback === FALLBACK.failed;
+  }
 
   // Both mean: the user's cloud model did not answer this time.
   function cloudDidNotAnswer(reason) {
@@ -61,7 +81,9 @@
   // After the answer: on "Cloud first" the SDK answers on-device only when the cloud call failed
   // (network, App Check 403, quota…), and it does so silently. Naming that reason keeps the chip
   // honest: the user picked a cloud model and must see that it did not answer.
-  function reasonAfterAnswer(routing, answeredOnDevice, shrunk = false) {
+  // `fallback` (a FALLBACK value) is what firebase-cloud-deadline.js did; it wins when it has a reason.
+  function reasonAfterAnswer(routing, answeredOnDevice, shrunk = false, fallback = FALLBACK.none) {
+    if (REASON_AFTER_FALLBACK[fallback]) return REASON_AFTER_FALLBACK[fallback];
     if (routing.mode === "PREFER_IN_CLOUD" && answeredOnDevice) return REASONS.cloudFailed;
     if (shrunk && answeredOnDevice) return REASONS.shrunkOnDevice;
     return routing.reason;
@@ -102,6 +124,13 @@
     }
     if (onDevice) {
       return { kind: "device", label: "⚡ On-device · Gemini Nano", title: "Answered by Gemini Nano on this computer; the message did not leave it." };
+    }
+    if (reason === REASONS.cloudStalled) {
+      return {
+        kind: "cloud",
+        label: `☁️ Cloud · ${cloudModelId} · cut off`,
+        title: `${cloudModelId} stopped sending text half-way, so this answer is incomplete. The message was sent to Google.`,
+      };
     }
     const why = reason === REASONS.tooLongForDevice ? " · too long for on-device" : "";
     return {
@@ -194,6 +223,8 @@
 
   window.MyLocalAIFirebaseRouting = {
     REASONS,
+    FALLBACK,
+    nanoAnsweredInstead,
     cloudDidNotAnswer,
     cloudStatusNote,
     ON_DEVICE_CONTEXT_TOKENS,

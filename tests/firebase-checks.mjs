@@ -463,7 +463,7 @@ console.log("Firebase shrink checks passed");
   assert.equal(deadline.watchesCloud("PREFER_ON_DEVICE"), false, "Nano's slow first load is not cut off");
   assert.equal(deadline.watchesCloud("ONLY_ON_DEVICE"), false);
 
-  // The explicit states: waiting → answering | timed-out | stopped, and nothing moves after that.
+  // The explicit states: waiting → answering → finished, timed-out, stopped; final states never move.
   const { DEADLINE } = deadline;
   const answering = deadline.startFirstTextDeadline(null, 20);
   assert.equal(answering.state(), DEADLINE.waiting);
@@ -471,8 +471,8 @@ console.log("Firebase shrink checks passed");
   await new Promise((resolve) => setTimeout(resolve, 40));
   assert.equal(answering.state(), DEADLINE.answering, "first text cancels the deadline");
   assert.equal(answering.signal.aborted, false);
-  answering.stop();
-  assert.equal(answering.state(), DEADLINE.answering, "stop() after an answer keeps the final state");
+  answering.finish(); answering.release(); answering.fail();
+  assert.equal(answering.state(), DEADLINE.finished, "a finished answer stays finished");
 
   const silent = deadline.startFirstTextDeadline(null, 10);
   await new Promise((resolve) => setTimeout(resolve, 30));
@@ -486,7 +486,7 @@ console.log("Firebase shrink checks passed");
   user.abort();
   assert.equal(stopped.state(), DEADLINE.stopped, "Stop ends the attempt");
   assert.equal(stopped.signal.aborted, true);
-  stopped.stop();
+  stopped.release();
 
   // readStream gives up on a stream that never yields once the signal aborts.
   const neverEnding = { [Symbol.asyncIterator]: () => ({ next: () => new Promise(() => { }) }) };
@@ -496,5 +496,5 @@ console.log("Firebase shrink checks passed");
   await assert.rejects(reading, /gave up/, "a silent stream cannot hold the answer for ever");
 }
 console.log("Firebase cloud deadline checks passed");
-await import("./firebase/cloud-stream-watch.mjs");
+await import("./firebase/cloud-stream-watch.mjs"); await import("./firebase/cloud-stall.mjs");
 await import("./firebase/thinking-and-tokens.mjs"); // logs its own pass line

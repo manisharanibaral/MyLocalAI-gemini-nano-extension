@@ -12,6 +12,7 @@ function clearContext() {
   currentContextText = "";
   currentContextCut = null;
   currentContextFile = "";
+  currentContextSource = "selection";
   contextNoteEl.classList.add("hidden");
   contextCard.classList.add("hidden");
 }
@@ -43,16 +44,29 @@ function contextPreview(text) {
 }
 
 function setContextFromSelection(text) {
-  setContextText(text, "");
+  setContextText(text, "", "selection");
 }
 
 // An attached file's text (attachments/files.js) uses the same card, cap and prompt block as a
 // selection; fileName labels it for the user and the model.
 function setContextFromFile(text, fileName) {
-  setContextText(text, fileName);
+  setContextText(text, fileName, "file");
 }
 
-function setContextText(text, fileName) {
+// The readable text of the open tab (attachments/page-text.js), after the user reviewed it.
+function setContextFromPage(text, pageTitle) {
+  setContextText(text, pageTitle || "this page", "page");
+}
+
+// The card's one-line label in front of the preview: where the text came from.
+function contextSourceLabel(source, name) {
+  if (source === "page") return `Page · ${name} · `;
+  if (source === "file") return `${name} · `;
+  return "";
+}
+
+// source: "selection" | "file" | "page" (see currentContextSource); name is the file or page title.
+function setContextText(text, fileName, source = fileName ? "file" : "selection") {
   const trimmed = (text || "").trim();
   if (!trimmed) {
     clearContext();
@@ -63,8 +77,8 @@ function setContextText(text, fileName) {
   currentContextText = capped;
   currentContextCut = cut;
   currentContextFile = fileName;
-  const preview = contextPreview(capped);
-  contextTextEl.textContent = fileName ? `${fileName} · ${preview}` : preview;
+  currentContextSource = source;
+  contextTextEl.textContent = contextSourceLabel(source, fileName) + contextPreview(capped);
   contextTextEl.title = capped; // hover shows all the text the model will get
   contextNoteEl.textContent = cut ? contextCutNote(cut) : "";
   contextNoteEl.classList.toggle("hidden", !cut);

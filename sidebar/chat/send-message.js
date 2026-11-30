@@ -30,11 +30,18 @@ async function sendMessage(text) {
 
 // Tells the model when the selection (or file) was cut, so it does not treat the start as the
 // whole, and which file the text came from, so "this file" or "the PDF" makes sense to it.
-function selectedContextBlock(text, cut, fileName = "") {
-  const source = fileName ? `the file "${fileName}"` : "the selected text";
+function selectedContextBlock(text, cut, fileName = "", contextSource = fileName ? "file" : "selection") {
+  const source = contextSourceDescription(contextSource, fileName);
   let label = fileName ? `Context (from ${source}):` : "Context:";
   if (cut) label = `Context (the first ${cut.kept} of ${cut.total} characters of ${source}):`;
   return `${label}\n"""\n${text}\n"""`;
+}
+
+// How the prompt names the context, so "this page" or "the PDF" makes sense to the model.
+function contextSourceDescription(contextSource, name) {
+  if (contextSource === "page") return `the web page "${name}"`;
+  if (contextSource === "file") return `the file "${name}"`;
+  return "the selected text";
 }
 
 async function sendMessageNow(text) {
@@ -55,9 +62,10 @@ async function sendMessageNow(text) {
   const typedPrompt = text.trim() || (attachedImagesNote ? "Summarise this page." : "Describe this image.");
   const selectedText = currentContextText;
   const contextFile = currentContextFile;
+  const contextSource = currentContextSource;
   const promptPreamble = [];
   if (selectedText) {
-    promptPreamble.push(selectedContextBlock(selectedText, currentContextCut, contextFile));
+    promptPreamble.push(selectedContextBlock(selectedText, currentContextCut, contextFile, contextSource));
     // Clear context UI after using it
     clearContext();
   }
@@ -80,6 +88,8 @@ async function sendMessageNow(text) {
   if (imagesToSend.length) userMessage.images = imagesToSend;
   if (selectedText) userMessage.selectedText = selectedText;
   if (contextFile) userMessage.contextFile = contextFile;
+  // Only pages are marked: older saved chats have contextFile alone, which means a file.
+  if (selectedText && contextSource === "page") userMessage.contextSource = "page";
   appendUserMessage(userMessage);
   chatHistory.push(userMessage);
   // The reply belongs to this chat even if the user starts or opens another one meanwhile.

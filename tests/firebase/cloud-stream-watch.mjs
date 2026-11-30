@@ -9,6 +9,7 @@ const deadlineJs = read("providers/firebase-cloud-deadline.js");
 // readStream watches the signal once per stream, not once per chunk, and removes that watch at the end.
 {
   const sandbox = { window: {}, console, setTimeout, clearTimeout, AbortController, DOMException };
+  vm.runInNewContext(read("providers/firebase-routing.js"), sandbox); // the deadline reads FALLBACK from it
   vm.runInNewContext(deadlineJs, sandbox);
   const deadline = sandbox.window.MyLocalAIFirebaseCloudDeadline;
   const watched = new AbortController();

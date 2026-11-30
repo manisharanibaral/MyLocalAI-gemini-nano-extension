@@ -126,3 +126,26 @@ for (const cloudHangs of ["request", "stream"]) {
   assert.equal(panel.evaluate("window.MyLocalAIFirebaseCloudDeadline.timing.cloudFirstTextMs"), 60000,
     "the cloud gets 60 seconds to show its first text");
 }
+
+// ===================== THE CLOUD GOES QUIET HALF-WAY =====================
+// Seen with gemini-4-hydrogen: some text, then nothing, and the panel stayed on "generating".
+// With or without Nano ready, the cut-off answer is kept rather than replaced.
+for (const deviceStatus of ["available", "unavailable"]) {
+  const { sdk, calls } = fakeFirebaseSdk({ cloudHangs: "midway" });
+  const panel = bootPanel(firebasePanelOptions(sdk, { firebaseRoute: "prefer-cloud", firebaseCloudSwitch: "on" }, { deviceStatus }));
+  await until(() => panel.evaluate("activeBackend") === "firebase", "the Firebase provider");
+  panel.evaluate("window.MyLocalAIFirebaseCloudDeadline.timing.cloudSilenceMs = 30");
+  const textIn = recordFinalTexts(panel);
+  await panel.evaluate('sendMessage("how to install it")');
+  assert.equal(calls.streams.length, 1, `Nano ${deviceStatus}: one request; Nano is not asked to start over`);
+  assert.equal(calls.hungAborts, 1, "the quiet stream is cancelled, not left open");
+  assert.match(textIn(), /^To install it, /, "the text already shown is kept");
+  assert.match(textIn(), /stopped sending text for 1 seconds, so this answer is cut off/, "and marked as cut off");
+  assert.match(chips(panel).at(-1).textContent, /Cloud · .+ · cut off/, "the chip says so too");
+  assert.equal(panel.evaluate("panelState"), "idle", "the panel is free again without pressing Stop");
+  assert.ok(panel.logs.warn.some((line) => /stopped sending text/.test(line)), "and the console says why");
+
+  await panel.evaluate('sendMessage("And another question")');
+  assert.equal(calls.streams.length, 2, "the next message is answered too");
+  assert.equal(panel.evaluate("panelState"), "idle");
+}

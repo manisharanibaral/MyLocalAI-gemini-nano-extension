@@ -45,7 +45,7 @@ function appendMessage(role, text, streaming = false, reasoning = "", images = [
 // asked about (if any) quoted above it, so the chat shows what the model was given.
 function appendUserMessage(message) {
   const bubble = appendMessage("user", userQuestionText(message), false, "", message.images || []);
-  if (message.selectedText) bubble.prepend(createSelectedTextQuote(message.selectedText, message.contextFile));
+  if (message.selectedText) bubble.prepend(createSelectedTextQuote(message.selectedText, message.contextFile, message.contextSource));
   return bubble;
 }
 
@@ -54,18 +54,24 @@ function appendUserMessage(message) {
 const SELECTION_PREVIEW_CHARS = 240;
 
 // fileName is set when the text came from an attached file (attachments/files.js).
-function createSelectedTextQuote(text, fileName = "") {
+function createSelectedTextQuote(text, fileName = "", contextSource = "") {
   const quote = document.createElement("div");
   quote.className = "msg-selection";
   const label = document.createElement("div");
   label.className = "msg-selection-label";
-  label.textContent = fileName ? `File · ${fileName}` : "Selected text";
+  label.textContent = selectedTextQuoteLabel(fileName, contextSource);
   const body = document.createElement("blockquote");
   body.className = "msg-selection-text";
   body.textContent = text;
   quote.append(label, body);
   if (text.length > SELECTION_PREVIEW_CHARS) quote.appendChild(createSelectionToggle(quote));
   return quote;
+}
+
+// contextSource "page" marks text from "Add page text"; a fileName alone means an attached file.
+function selectedTextQuoteLabel(fileName, contextSource) {
+  if (contextSource === "page") return `Page · ${fileName}`;
+  return fileName ? `File · ${fileName}` : "Selected text";
 }
 
 function createSelectionToggle(quote) {

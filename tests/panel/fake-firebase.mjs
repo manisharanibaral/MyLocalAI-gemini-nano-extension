@@ -17,7 +17,8 @@ const plain = (value) => JSON.parse(JSON.stringify(value));
 // answers on-device without saying why.
 // cloudHangs: the cloud model never answers, and the real SDK does NOT fall back for that:
 //   "request" — the request never returns (the SDK's own timeout is 3 minutes);
-//   "stream"  — the stream starts but no text ever arrives (the SDK has no timeout then).
+//   "stream"  — the stream starts but no text ever arrives (the SDK has no timeout then);
+//   "midway"  — some text arrives, then the stream goes quiet for ever (seen with gemini-4-hydrogen).
 // The hung request ends only when the signal it was given aborts, like a real fetch.
 // deviceDownloadFails: the on-device model download throws, as when the network drops mid-download.
 export function fakeFirebaseSdk({ jsonAnswer = '{"action":"none"}', remoteValues = {}, cloudFails = false, cloudHangs = "", deviceDownloadFails = false } = {}) {
@@ -79,6 +80,12 @@ export function fakeFirebaseSdk({ jsonAnswer = '{"action":"none"}', remoteValues
           if (cloudHangs === "request" && isCloudMode(params.mode)) await hangUntilAborted(options.signal);
           if (cloudHangs === "stream" && isCloudMode(params.mode)) {
             return { stream: (async function* silent() { await hangUntilAborted(options.signal); })() };
+          }
+          if (cloudHangs === "midway" && isCloudMode(params.mode)) {
+            return { stream: (async function* stalls() {
+              yield { text: () => "To install it, ", inferenceSource: source };
+              await hangUntilAborted(options.signal);
+            })() };
           }
           async function* chunks() {
             yield { text: () => "Hello ", inferenceSource: source };

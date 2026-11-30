@@ -26,6 +26,9 @@ let currentContextText = ""; // Context from selected text (at most MAX_CONTEXT_
 let currentContextCut = null; // { kept, total } when the selection was longer than the cap
 // Name of the file the context was read from (attachments/files.js); "" when it is selected text.
 let currentContextFile = "";
+// Where currentContextText came from: "selection" | "file" | "page" (attachments/page-text.js).
+// For "page", currentContextFile holds the page title.
+let currentContextSource = "selection";
 let attachedImages = [];     // Base64 JPEGs waiting to be sent (several for a full-page screenshot)
 let attachedImagesNote = ""; // tells the model how the images relate; sent along with them
 // While a full-page screenshot is being taken (panelState "capturing"): { cancel, stop } AbortControllers.

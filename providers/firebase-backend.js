@@ -41,13 +41,13 @@
   // In providers/firebase-routing.js (per-request routing, answer labels, structured output).
   const {
     REASONS, cloudStatusNote, fitsOnDevice, chooseRequestMode, reasonAfterAnswer, tooLongForDeviceMessage, describeAnswerSource, describeTokenUse, structuredOutputParams,
-    tokenUseSummary, formatTokenUse, TOKEN_USE,
+    tokenUseSummary, formatTokenUse, TOKEN_USE, FALLBACK, nanoAnsweredInstead,
   } = window.MyLocalAIFirebaseRouting;
   // In providers/firebase-shrink.js: Chrome's on-device Summarizer, tried before a long page leaves the device.
   const { shrinkLastPage } = window.MyLocalAIFirebaseShrink;
   const { setupErrorTitle, setupHelpLines } = window.MyLocalAIFirebaseHelp;
   // In providers/firebase-cloud-deadline.js: a slow or silent cloud model can't hang the panel.
-  const { runWithCloudDeadline, readStream, raceWithSignal } = window.MyLocalAIFirebaseCloudDeadline;
+  const { runWithCloudDeadline, readStream, raceWithSignal, cutOffNote } = window.MyLocalAIFirebaseCloudDeadline;
   const { TEXT_IO, VISION_IO, checkDeviceModel } = window.MyLocalAIFirebaseDevice;
   // In providers/firebase-model-cache.js: one reused model for chat answers, another for JSON calls.
   const { cachedModelFor, clearCachedModels } = window.MyLocalAIFirebaseModelCache;
@@ -254,26 +254,26 @@
       deviceReady: () => deviceModel.status === "available",
       cloudModelName: CLOUD_MODELS[currentCloudModel()].id,
     });
-    lastInferenceSource = answer.source || sourceImpliedByMode(fallback ? "ONLY_ON_DEVICE" : routing.mode);
+    lastInferenceSource = answer.source || sourceImpliedByMode(nanoAnsweredInstead(fallback) ? "ONLY_ON_DEVICE" : routing.mode);
     const tokenOptions = { systemPrompt: settings.systemPrompt, inCloud: !answeredOnDevice() };
     lastTokenUse = describeTokenUse(prompt, answer.usage, tokenOptions);
     lastTokenSummary = tokenUseSummary(prompt, answer.usage, tokenOptions);
-    lastAnswerReason = fallback === "timed-out" ? REASONS.cloudTimedOut : reasonAfterAnswer(routing, answeredOnDevice(), shrunk);
-    if (lastAnswerReason === REASONS.cloudFailed && !fallback) {
+    lastAnswerReason = reasonAfterAnswer(routing, answeredOnDevice(), shrunk, fallback);
+    if (lastAnswerReason === REASONS.cloudFailed && fallback === FALLBACK.none) {
       console.warn("[MyLocalAI] Cloud first: the cloud request failed, so Gemini Nano answered. See the @firebase errors above (App Check 403 = debug token not registered).");
     }
-    return { content: answer.text, reasoning: "", source: answerSource(lastAnswerReason) };
+    return { content: answer.text + cutOffNote(fallback, CLOUD_MODELS[currentCloudModel()].id), reasoning: "", source: answerSource(lastAnswerReason) };
   }
 
-  // One request on one inference mode. `signal` aborts it on Stop or when the cloud deadline runs out.
+  // One request on one inference mode. `signal` aborts it on Stop or a cloud deadline; noteText gets the answer so far.
   async function streamAttempt({ request, modeKey, settings, signal, onText, noteText = () => { } }) {
     const model = await getModel(settings, modeKey);
     const result = await raceWithSignal(model.generateContentStream(request, { signal }), signal);
     const answer = { text: "", source: "", usage: null };
     await readStream(result.stream, signal, (chunk) => {
       const text = chunk.text();
-      if (text) noteText();
       answer.text += text;
+      if (text) noteText(answer);
       if (chunk.inferenceSource) answer.source = chunk.inferenceSource;
       if (chunk.usageMetadata) answer.usage = chunk.usageMetadata;
       onText(answer.text);
