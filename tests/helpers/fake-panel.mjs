@@ -65,11 +65,22 @@ function fakeDocument() {
   };
 }
 
-function fakeStorage(initial = {}) {
+// quotaChars: like the real ~5 MB localStorage, a write that would take the total (keys + values)
+// past this many characters throws QuotaExceededError and changes nothing. Infinity = no limit.
+function fakeStorage(initial = {}, quotaChars = Infinity) {
   const items = new Map(Object.entries(initial));
+  const sizeWith = (key, value) => {
+    let total = key.length + value.length;
+    for (const [k, v] of items) if (k !== key) total += k.length + v.length;
+    return total;
+  };
   return {
     getItem: (key) => items.get(key) ?? null,
-    setItem: (key, value) => items.set(key, String(value)),
+    setItem(key, value) {
+      const text = String(value);
+      if (sizeWith(key, text) > quotaChars) throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+      items.set(key, text);
+    },
     removeItem: (key) => items.delete(key),
     clear: () => items.clear(),
   };
@@ -96,7 +107,8 @@ export function illegalStateChanges() {
   return bootedPanels.flatMap((panel) => panel.logs.error.filter((line) => line.includes("state cannot go")));
 }
 
-export function bootPanel({ globals = {}, storage = {}, afterScripts = {} } = {}) {
+// storageQuotaChars: makes localStorage fill up (see fakeStorage).
+export function bootPanel({ globals = {}, storage = {}, afterScripts = {}, storageQuotaChars = Infinity } = {}) {
   const document = fakeDocument();
   const logs = { log: [], warn: [], error: [] };
   const windowListeners = {};
@@ -104,7 +116,7 @@ export function bootPanel({ globals = {}, storage = {}, afterScripts = {} } = {}
     addEventListener: (type, handler) => (windowListeners[type] ||= []).push(handler),
     console: recordingConsole(logs),
     document,
-    localStorage: fakeStorage(storage),
+    localStorage: fakeStorage(storage, storageQuotaChars),
     navigator: { userAgent: "Chrome/140", language: "en" },
     chrome: {
       runtime: { id: "test", sendMessage: (_message, reply) => reply({}), onMessage: { addListener() { } } },

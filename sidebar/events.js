@@ -7,6 +7,7 @@ function setupEventListeners() {
   listenersInitialized = true;
   setupModelSwitcher();
   setupMemoryPanel();
+  setupDebugPanel();
 
   const unpin = () => { isAutoScrollEnabled = false; };
   messagesEl.addEventListener("wheel", (e) => { if (e.deltaY < 0) unpin(); }, { passive: true });

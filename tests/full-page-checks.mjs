@@ -172,7 +172,7 @@ async function assertFailsAndRestores({ onCapture, signal, expected, message }) 
   // Firebase: one inlineData part per image.
   const sandbox = { window: {}, console };
   // firebase-backend.js reads these helpers at load time, as sidebar.html loads them before it.
-  for (const helper of ["firebase-prompt", "firebase-settings", "firebase-routing"]) {
+  for (const helper of ["firebase-prompt", "firebase-settings", "firebase-routing", "firebase-shrink", "firebase-help"]) {
     vm.runInNewContext(read(`providers/${helper}.js`), sandbox);
   }
   vm.runInNewContext(read("providers/firebase-backend.js"), sandbox);
@@ -191,14 +191,14 @@ async function assertFailsAndRestores({ onCapture, signal, expected, message }) 
     appendChatNote: (text) => notes.push(text),
     logDebug() { }, logWarn() { },
     chatSessions: [
-      { id: "new", history: [openMessage] },
-      { id: "old", history: [{ role: "user", content: "p", images: ["y".repeat(500)] }, { role: "assistant", content: "keep" }] },
+      { id: "new", title: "New one", history: [openMessage] },
+      { id: "old", title: "Old one", history: [{ role: "user", content: "p", images: ["y".repeat(500)] }, { role: "assistant", content: "keep" }] },
     ],
     localStorage: { setItem(_key, value) { if (value.length > 800) throw new Error("QuotaExceededError"); stored = value; } },
   }, { consts: ["CHAT_SAVE_WARNINGS"] });
-  assert.equal(sandbox.saveAllSessions(), "images-dropped");
+  assert.equal(sandbox.saveAllSessions("new"), "images-dropped");
   assert.equal(notes.length, 1, "the user is told old screenshots were removed");
-  assert.match(notes[0], /screenshots in older saved chats were removed/);
+  assert.match(notes[0], /screenshots in older saved chats were removed to save "New one"/, "the note names the saved chat");
   const saved = JSON.parse(stored);
   assert.deepEqual(saved.map((s) => s.id), ["new", "old"], "no chat is deleted while dropping images is enough");
   assert.deepEqual([saved[1].history[0].content, saved[1].history[0].images], ["p", undefined], "the oldest chat loses its images first");
@@ -206,16 +206,17 @@ async function assertFailsAndRestores({ onCapture, signal, expected, message }) 
   assert.equal(saved[0].history[0].images.length, 1, "newer images stay when they fit");
   assert.equal(openMessage.images.length, 1, "the open chat's message objects are not modified");
 
-  sandbox.localStorage.setItem = (_key, value) => { if (value.length > 60) throw new Error("full"); stored = value; };
-  assert.equal(sandbox.saveAllSessions(), "chats-dropped");
+  sandbox.localStorage.setItem = (_key, value) => { if (value.length > 90) throw new Error("full"); stored = value; };
+  assert.equal(sandbox.saveAllSessions("new"), "chats-dropped");
   assert.deepEqual(JSON.parse(stored).map((s) => s.id), ["new"], "whole chats are dropped only as a last resort");
+  assert.equal(JSON.parse(stored)[0].history[0].images, undefined, "the saved chat's own screenshots went before any whole chat");
   assert.match(notes.at(-1), /oldest saved chats were deleted/, "and the user is told");
 
   // Nothing fits: the save fails, and the user is warned once, not after every reply.
   sandbox.localStorage.setItem = () => { throw new Error("QuotaExceededError"); };
   const noteCount = notes.length;
-  assert.equal(sandbox.saveAllSessions(), "failed");
-  assert.equal(sandbox.saveAllSessions(), "failed");
+  assert.equal(sandbox.saveAllSessions("new"), "failed");
+  assert.equal(sandbox.saveAllSessions("new"), "failed");
   assert.equal(notes.length, noteCount + 1, "a failed save warns once per panel");
   assert.match(notes.at(-1), /could not be saved/);
 
@@ -223,6 +224,12 @@ async function assertFailsAndRestores({ onCapture, signal, expected, message }) 
   sandbox.localStorage.setItem = (_key, value) => { stored = value; };
   assert.equal(sandbox.saveAllSessions(), "saved");
   assert.equal(notes.length, noteCount + 1);
+
+  // A save for no chat (startup migration, deleting a chat) has no chat to name: console only.
+  sandbox.shownChatSaveWarnings.clear();
+  sandbox.localStorage.setItem = () => { throw new Error("QuotaExceededError"); };
+  assert.equal(sandbox.saveAllSessions(), "failed");
+  assert.equal(notes.length, noteCount + 1, "no note that would name the wrong chat");
 }
 {
   // Prompt bar state: several images, the send button, and cancelling a running capture.

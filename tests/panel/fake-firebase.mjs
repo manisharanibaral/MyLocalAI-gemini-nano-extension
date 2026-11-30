@@ -16,7 +16,7 @@ const plain = (value) => JSON.parse(JSON.stringify(value));
 // cloudFails: the cloud call fails (e.g. App Check 403); like the real SDK, "Cloud first" then
 // answers on-device without saying why.
 export function fakeFirebaseSdk({ jsonAnswer = '{"action":"none"}', remoteValues = {}, cloudFails = false } = {}) {
-  const calls = { apps: 0, models: [], streams: [], json: [], remoteConfigFetches: 0, liveWatchers: 0, liveStops: 0 };
+  const calls = { aiOptions: null, apps: 0, models: [], streams: [], json: [], remoteConfigFetches: 0, liveWatchers: 0, liveStops: 0 };
   const liveObservers = new Set();
 
   function sourceFor(mode) {
@@ -39,7 +39,7 @@ export function fakeFirebaseSdk({ jsonAnswer = '{"action":"none"}', remoteValues
     initializeAppCheck() { },
     CustomProvider: class { },
     GoogleAIBackend: class { },
-    getAI: (app) => ({ app }),
+    getAI: (app, options = {}) => { calls.aiOptions = { useLimitedUseAppCheckTokens: options.useLimitedUseAppCheckTokens }; return { app }; },
     getRemoteConfig: () => ({ settings: {} }),
     fetchAndActivate: async () => { calls.remoteConfigFetches += 1; return true; },
     activate: async () => true,
@@ -61,7 +61,9 @@ export function fakeFirebaseSdk({ jsonAnswer = '{"action":"none"}', remoteValues
           calls.streams.push({ params: plain(params), request: plain(request) });
           async function* chunks() {
             yield { text: () => "Hello ", inferenceSource: source };
-            yield { text: () => "there", inferenceSource: source };
+            // Like the real SDK, only the cloud reports token counts (on the last chunk).
+            const usageMetadata = source === InferenceSource.IN_CLOUD ? { promptTokenCount: 120, candidatesTokenCount: 8, totalTokenCount: 128 } : undefined;
+            yield { text: () => "there", inferenceSource: source, usageMetadata };
           }
           return { stream: chunks() };
         },

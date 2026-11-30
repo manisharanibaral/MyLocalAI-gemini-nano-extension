@@ -10,11 +10,16 @@
 const DEBUG_LOG_KEY = "debugLogs";
 const LOG_PREFIX = "[MyLocalAI]";
 
+// Set after the first failed read, so blocked storage warns once, not on every logDebug call.
+let debugSettingUnreadable = false;
+
 function isDebugLogging() {
+  if (debugSettingUnreadable) return false;
   try {
     return localStorage.getItem(DEBUG_LOG_KEY) === "1";
   } catch (err) {
     // Storage blocked: stay quiet rather than spam, but say once why debug output is missing.
+    debugSettingUnreadable = true;
     console.warn(LOG_PREFIX, "Could not read the debug-log setting:", err);
     return false;
   }

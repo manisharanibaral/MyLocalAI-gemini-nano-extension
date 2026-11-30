@@ -34,6 +34,7 @@
   let lastInferenceSource = "";     // an sdk.InferenceSource value, for the footer label
   let lastAnswerReason = "";        // a REASONS value, e.g. "cloud-failed", for the footer label
   let lastSetupError = "";
+  let lastTokenUse = "";            // describeTokenUse() of the last answer, for the debug panel
 
   // ===================== SETTINGS =====================
   // In providers/firebase-settings.js, which sidebar.html loads first.
@@ -44,8 +45,11 @@
 
   // In providers/firebase-routing.js (per-request routing, answer labels, structured output).
   const {
-    REASONS, chooseRequestMode, reasonAfterAnswer, tooLongForDeviceMessage, describeAnswerSource, structuredOutputParams,
+    REASONS, fitsOnDevice, chooseRequestMode, reasonAfterAnswer, tooLongForDeviceMessage, describeAnswerSource, describeTokenUse, structuredOutputParams,
   } = window.MyLocalAIFirebaseRouting;
+  // In providers/firebase-shrink.js: Chrome's on-device Summarizer, tried before a long page leaves the device.
+  const { shrinkLastPage } = window.MyLocalAIFirebaseShrink;
+  const { setupErrorTitle, setupHelpLines } = window.MyLocalAIFirebaseHelp;
 
   // ===================== LOADING =====================
   // Extension pages may only run scripts shipped with the extension; these are local files.
@@ -87,7 +91,9 @@
 
     const app = sdk.initializeApp(settings.config);
     initializeAppCheckForExtension(sdk, app, settings.appCheckDebugToken);
-    const ai = sdk.getAI(app, { backend: new sdk.GoogleAIBackend() });
+    // Limited-use App Check tokens are good for one request only, so a token copied out of this
+    // panel cannot be replayed to spend the project's Gemini quota (Firebase SDK v12.14.0+).
+    const ai = sdk.getAI(app, { backend: new sdk.GoogleAIBackend(), useLimitedUseAppCheckTokens: true });
     firebaseServices = { sdk, app, ai };
     return firebaseServices;
   }
@@ -258,22 +264,25 @@
   async function streamOnce({ history, images, signal, onText, settings }) {
     throwIfAborted(signal);
     startBackgroundDownload(settings);
-    const prompt = buildConversationPrompt(history);
+    const { prompt, shrunk } = await promptForRequest({ history, settings, signal, onText });
     const routing = routeRequest(settings, prompt);
     const model = await getModel(settings, routing.mode);
     const result = await model.generateContentStream(buildRequest(prompt, images), { signal });
 
     let fullText = "";
     let source = "";
+    let usage = null;
     for await (const chunk of result.stream) {
       // The on-device stream ignores the signal, so stop reading it ourselves.
       throwIfAborted(signal);
       fullText += chunk.text();
       if (chunk.inferenceSource) source = chunk.inferenceSource;
+      if (chunk.usageMetadata) usage = chunk.usageMetadata;
       onText(fullText);
     }
+    lastTokenUse = describeTokenUse(prompt, usage);
     lastInferenceSource = source || sourceImpliedByMode(routing.mode);
-    lastAnswerReason = reasonAfterAnswer(routing, answeredOnDevice());
+    lastAnswerReason = reasonAfterAnswer(routing, answeredOnDevice(), shrunk);
     if (lastAnswerReason === REASONS.cloudFailed) {
       console.warn("[MyLocalAI] Cloud first: the cloud request failed, so Gemini Nano answered. See the @firebase errors above (App Check 403 = debug token not registered).");
     }
@@ -282,6 +291,18 @@
 
   function answeredOnDevice() {
     return lastInferenceSource === firebaseServices.sdk.InferenceSource.ON_DEVICE;
+  }
+
+  // On a route that prefers the device, a page too long for Nano is first summarised on this
+  // device (firebase-shrink.js), so it can stay here instead of going to the cloud.
+  async function promptForRequest({ history, settings, signal, onText }) {
+    const prompt = buildConversationPrompt(history);
+    const fits = (h) => fitsOnDevice({ promptText: buildConversationPrompt(h), systemPrompt: settings.systemPrompt });
+    const prefersDevice = ROUTES[currentRoute()].mode !== "PREFER_IN_CLOUD";
+    if (!prefersDevice || deviceModel.status !== "available" || fits(history)) return { prompt, shrunk: false };
+    const onProgress = () => onText("_Shortening the long text on this device, so it can stay private…_");
+    const shorter = await shrinkLastPage({ history, fits, signal, onProgress });
+    return shorter ? { prompt: buildConversationPrompt(shorter), shrunk: true } : { prompt, shrunk: false };
   }
 
   // The user's route, adjusted for this one request (firebase-routing.js decides).
@@ -421,34 +442,23 @@
     return `${messageCount} messages · last answer: ${where}`;
   }
 
+  // Rows for the sidebar's debug panel (sidebar/ui/debug-panel.js); they replace its rows of the same name.
+  function debugRows() {
+    const source = answerSource(lastAnswerReason);
+    return [
+      ["AI", source ? source.label : `no answer yet · Gemini Nano ${deviceModel.status}`],
+      ["Route", ROUTES[currentRoute()].badge],
+      ["Tokens", lastTokenUse || "—"],
+    ];
+  }
+
+  // The setup-failure text lives in providers/firebase-help.js.
   function errorTitle() {
-    return lastSetupError === "FIREBASE_NOT_CONFIGURED" ? "Firebase Not Configured" : "Gemini Nano Not Available";
+    return setupErrorTitle(lastSetupError);
   }
 
   function helpLines() {
-    if (lastSetupError === "FIREBASE_NOT_CONFIGURED") {
-      return [
-        "Add your Firebase web app config:",
-        "1. Copy firebase-settings.example.js to firebase-settings.local.js",
-        "2. Fill in the config from Firebase console → Project settings → Your apps",
-        "3. Run: node scripts/build.mjs firebase-hybrid",
-        "4. Reload the extension, then click Retry",
-      ];
-    }
-    if (lastSetupError === "DEVICE_NEEDS_GESTURE") {
-      return ["Gemini Nano is ready to download. Click Retry to start the download (Chrome needs a click)."];
-    }
-    if (lastSetupError === "DEVICE_UNAVAILABLE") {
-      return [
-        "On-device Gemini Nano isn't available in this Chrome, and cloud fallback is off.",
-        "",
-        "Needs Chrome desktop 139+ with chrome://flags/#prompt-api-for-gemini-nano-multimodal-input enabled.",
-        isCloudAllowed()
-          ? "Or allow the cloud fallback below: your messages are then sent to Google's Gemini API."
-          : "Cloud & internet is off. Allowing the cloud fallback below turns it back on and sends your messages to Google's Gemini API.",
-      ];
-    }
-    return [`Firebase AI Logic could not start: ${lastSetupError || "unknown error"}`];
+    return setupHelpLines(lastSetupError);
   }
 
   // ===================== REGISTRATION =====================
@@ -463,6 +473,7 @@
     describe,
     supportsImages,
     statusLine,
+    debugRows,
     errorTitle,
     helpLines,
     bindSettingsUI: bindSettingsUIAndRefresh,

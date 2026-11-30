@@ -22,7 +22,8 @@ export function loadFunctions(names, stubs, { consts = [] } = {}) {
 // names, with panelStateStubs() in its stubs and { consts: ["PANEL_TRANSITIONS"] }.
 export const PANEL_STATE_FUNCTIONS = ["setPanelState", "isAnswering", "isCapturing"];
 export function panelStateStubs(panelState = "idle", errors = []) {
-  return { panelState, logError: (message) => errors.push(message) };
+  // setPanelState also redraws the debug panel (sidebar/ui/debug-panel.js), which is not loaded here.
+  return { panelState, logError: (message) => errors.push(message), refreshDebugPanel() { } };
 }
 
 class FakeStyle {

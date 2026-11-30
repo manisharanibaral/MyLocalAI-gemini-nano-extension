@@ -31,6 +31,7 @@ function scheduleIdleUnload() {
 
 async function unloadModel() {
   if (isAnswering() || backendState !== "ready") return;
+  beginModelUnload();
   if (activeBackend === "nano") {
     await destroySession();
   } else if (activeBackend === "ollama") {
@@ -38,7 +39,7 @@ async function unloadModel() {
   } else if (isProviderActive()) {
     externalProvider.unload?.();
   }
-  markModelUnloaded();
+  if (!finishModelUnload()) return;
   // Chrome frees Nano's RAM only once no session is alive, and then waits its own idle delay
   // (about 1 minute in Chromium's on_device_model_idle_timeout) before the model process exits.
   logDebug("Model released after idle period; Chrome frees the memory shortly after.");
@@ -58,14 +59,24 @@ async function unloadOllamaModel() {
 }
 
 // Ollama reloads its model on the next request by itself; only Nano needs a new session.
+// A send during an idle unload (Ollama's eviction request still running) cancels the unload:
+// Ollama loads the model again for the chat request by itself.
 async function ensureModelLoaded() {
   clearTimeout(idleUnloadTimer);
+  if (isModelUnloading()) {
+    markModelReloaded();
+    return;
+  }
   if (!isModelUnloaded()) return;
   if (activeBackend === "nano") {
     showStatus("loading", "Reloading model…", "Loading Gemini Nano back into memory");
     await initNanoSession();
+    // Ready as soon as the session exists, before the earlier turns are given back: a "New chat"
+    // during that restore must reset this session, which resetNanoChat() skips while unloaded.
+    markModelReloaded();
     showNanoMemoryNote(await restoreNanoContext(chatHistory));
     hideStatus();
+    return;
   }
   markModelReloaded();
 }

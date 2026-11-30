@@ -37,10 +37,13 @@ Try in `dist/mylocalai-firebase-hybrid` after `node scripts/build.mjs firebase-h
    paste a long report on *On-device first* → ☁️ "too long for on-device" chip →
    switch "Cloud & internet" off → same long message is refused, nothing sent → memory
    learned via structured output → Remote Config changes the cloud model live.
-2. Use the **Summarizer API** on-device to shrink a long page before deciding to go to
-   the cloud (keeps more on-device).
+2. ~~Summarizer API before the cloud~~ — **built 2026-11-30** (`providers/firebase-shrink.js`):
+   on "On-device first" / "On-device only", a page or selection too long for Nano is summarised
+   by Chrome's Summarizer (chunked by `inputQuota`, max 8 chunks); the typed question is never
+   rewritten. Chip: "summarized on device". Unverified in a real browser.
 3. **Firebase Authentication + Firestore** to sync memories / saved prompts across
    devices (another two Firebase products; must stay opt-in and off for on-device only).
 4. Remote Config for the system prompt and the routing threshold.
-5. Limited-use App Check tokens (`useLimitedUseAppCheckTokens: true`).
+5. ~~Limited-use App Check tokens~~ — **built 2026-11-30** (`getAI(..., { useLimitedUseAppCheckTokens: true })`).
+   Unverified with the debug-token flow in a real browser.
 6. Multi-platform (Android/iOS) — the Grand Prize favours it, but it's a separate app.

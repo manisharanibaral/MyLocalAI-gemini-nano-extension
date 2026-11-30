@@ -33,6 +33,8 @@ const LONG_DOCUMENT = "The quarterly report covers revenue, hiring and risks. ".
 // ===================== ON-DEVICE FIRST: SHORT → DEVICE, LONG → CLOUD =====================
 {
   const { panel, calls } = await firebasePanel({ route: "prefer-device" });
+  assert.equal(calls.aiOptions.useLimitedUseAppCheckTokens, true,
+    "App Check tokens are single-use, so a copied token cannot be replayed against the project's quota");
   await panel.evaluate('sendMessage("Hi there")');
   assert.equal(calls.streams.at(-1).params.mode, InferenceMode.PREFER_ON_DEVICE, "a short message keeps the user's route");
   assert.equal(chips(panel).length, 1, "the answer says where it ran");

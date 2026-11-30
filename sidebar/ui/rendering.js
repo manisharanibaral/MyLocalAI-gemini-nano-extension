@@ -136,4 +136,5 @@ function updateTokenInfo() {
     tokenInfo.textContent = "";
     tokenInfo.style.color = "";
   }
+  refreshDebugPanel();
 }

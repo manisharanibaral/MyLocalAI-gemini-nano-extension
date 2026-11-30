@@ -219,6 +219,13 @@
           </div>
         </section>
 
+        <section class="settings-card" aria-labelledby="settings-developer-title">
+          <h2 class="settings-card-title" id="settings-developer-title">Developer</h2>
+          <label class="settings-switch" for="debug-panel-switch"><span class="settings-switch-text"><span class="settings-label">Show debug panel</span>
+            <span class="settings-hint">A small box above the message bar: which AI answers, what the panel is doing, and token use.</span></span>
+            <input id="debug-panel-switch" type="checkbox" role="switch" /><span class="switch-track" aria-hidden="true"></span></label>
+        </section>
+
         <!-- Firebase hybrid edition only: firebase-backend.js un-hides and wires this card. -->
         <section id="firebase-settings" class="settings-card hidden" aria-labelledby="firebase-settings-label">
           <h2 id="firebase-settings-label" class="settings-card-title">Firebase AI Logic · hybrid</h2>
@@ -418,6 +425,7 @@
           <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
         </button>
       </div>
+      <div id="debug-panel" class="debug-panel hidden" role="status" aria-label="Debug panel"></div><!-- Settings → Developer; sidebar/ui/debug-panel.js -->
       <p class="input-hint"><span id="backend-hint">100% on-device</span> · <span id="token-info"
           class="token-info"></span></p>
     </div>
@@ -444,6 +452,8 @@
   <script src="providers/firebase-settings.js"></script>
   <script src="providers/firebase-routing.js"></script>
   <script src="providers/firebase-remote-config.js"></script>
+  <script src="providers/firebase-shrink.js"></script>
+  <script src="providers/firebase-help.js"></script>
   <script src="providers/firebase-backend.js"></script>
   <script src="features/model-switcher.js"></script>
   <script src="features/capture-indicator.js"></script>
@@ -478,6 +488,7 @@
   <script src="sidebar/ui/status.js"></script>
   <script src="sidebar/ui/prompt-bar.js"></script>
   <script src="sidebar/ui/memory-panel.js"></script>
+  <script src="sidebar/ui/debug-panel.js"></script>
   <script src="sidebar/attachments/images.js"></script>
   <script src="sidebar/attachments/image-viewer.js"></script>
   <script src="sidebar/attachments/tab-screenshots.js"></script>

@@ -16,15 +16,17 @@ const backendJs = read("providers/firebase-backend.js");
 const promptJs = read("providers/firebase-prompt.js");
 const settingsJs = read("providers/firebase-settings.js");
 const routingJs = read("providers/firebase-routing.js");
+const shrinkJs = read("providers/firebase-shrink.js");
+const helpJs = read("providers/firebase-help.js");
 // firebase-backend.js uses the helpers that sidebar.html loads just before it.
 const loadProvider = (sandbox) => {
-  for (const helper of [promptJs, settingsJs, routingJs]) vm.runInNewContext(helper, sandbox);
+  for (const helper of [promptJs, settingsJs, routingJs, shrinkJs, helpJs]) vm.runInNewContext(helper, sandbox);
   vm.runInNewContext(backendJs, sandbox);
   return sandbox.window.MYLOCALAI_PROVIDERS.firebase;
 };
 
 // ===== New files exist; the extension root stays free of package.json =====
-for (const file of ["providers/firebase-backend.js", "providers/firebase-settings.js", "providers/firebase-routing.js", "firebase-settings.example.js", "vendor/firebase-ai.js",
+for (const file of ["providers/firebase-backend.js", "providers/firebase-settings.js", "providers/firebase-routing.js", "providers/firebase-shrink.js", "providers/firebase-help.js", "firebase-settings.example.js", "vendor/firebase-ai.js",
   "tools/firebase-bundle/package.json", "tools/firebase-bundle/entry.js", "docs/HACKATHON_RULES.md"]) {
   assert.ok(exists(file), `${file} should exist`);
 }
@@ -69,7 +71,7 @@ if (canZip) {
   console.warn("! zip/unzip not installed: the zip contents were not checked");
 }
 for (const file of ["providers/firebase-backend.js", "providers/firebase-prompt.js", "providers/firebase-settings.js",
-  "providers/firebase-routing.js", "vendor/firebase-ai.js", "sidebar.html", ...sidebarPaths, "config.js", "manifest.json"]) {
+  "providers/firebase-routing.js", "providers/firebase-shrink.js", "providers/firebase-help.js", "vendor/firebase-ai.js", "sidebar.html", ...sidebarPaths, "config.js", "manifest.json"]) {
   assert.ok(exists(`${dist}${file}`), `dist should ship ${file}`);
 }
 {
@@ -412,3 +414,23 @@ assert.match(sidebarJs, /bindSettingsUI\?\.\(\{ onSettingsChanged: reloadExterna
 assert.match(read(".githooks/pre-commit"), /node tests\/firebase-checks\.mjs/, "the pre-commit hook should run firebase checks");
 
 console.log("Firebase checks passed");
+
+// ===== On-device Summarizer before the cloud (providers/firebase-shrink.js) =====
+{
+  const sandbox = { window: {} };
+  vm.runInNewContext(shrinkJs, sandbox);
+  const shrink = sandbox.window.MyLocalAIFirebaseShrink;
+  assert.ok(sidebarJs.includes(`const USER_QUESTION_MARKER = ${JSON.stringify(shrink.QUESTION_MARKER)};`),
+    "the shrink step splits page and question with the sidebar's own marker");
+  assert.deepEqual(JSON.parse(JSON.stringify(shrink.splitPageAndQuestion("Page text\n\nUser Question:\nWhat is it?"))),
+    { page: "Page text", question: "What is it?" });
+  assert.equal(shrink.splitPageAndQuestion("just a long typed message"), null, "the user's own typed text is never summarised");
+  const chunks = shrink.chunkText(`${"a".repeat(60)}\n${"b".repeat(60)}\n${"c".repeat(60)}`, 100);
+  assert.ok(chunks.every((c) => c.length <= 100), "no chunk is longer than the Summarizer accepts");
+  assert.equal(chunks.join("").replace(/\s/g, ""), `${"a".repeat(60)}${"b".repeat(60)}${"c".repeat(60)}`, "no text is lost between chunks");
+  assert.ok(chunks[0].endsWith("a"), "chunks are cut at a line break when there is one");
+  assert.ok(sidebarHtml.indexOf("providers/firebase-shrink.js") < sidebarHtml.indexOf("providers/firebase-backend.js"),
+    "the shrink helper loads before the backend that uses it");
+}
+
+console.log("Firebase shrink checks passed");

@@ -8,7 +8,7 @@ import { functionBody, read, scriptPaths, sidebarCss, sidebarHtml, sidebarJs, si
 {
   const panel = sidebarHtml.match(/<div id="settings-panel"[\s\S]*?<!-- HISTORY PANEL -->/)[0];
   const cards = [...panel.matchAll(/<section[^>]*class="settings-card"/g)];
-  assert.equal(cards.length, 4, "settings should be grouped into four cards");
+  assert.equal(cards.length, 5, "settings should be grouped into five cards (the fifth is Developer: the debug panel switch)");
   assert.match(panel, /<section id="ollama-settings" class="settings-card"/, "the Ollama card must keep the id applyEditionUI hides");
   assert.match(panel, /id="ollama-settings-label"/, "applyEditionUI renames the Ollama card title by this id");
   // Apply/Reset live outside the scrolling body so they stay reachable.
@@ -16,7 +16,7 @@ import { functionBody, read, scriptPaths, sidebarCss, sidebarHtml, sidebarJs, si
   assert.ok(scrollEnd > 0, "settings should have a pinned actions footer");
   assert.match(panel.slice(scrollEnd), /id="btn-apply-settings"[\s\S]*id="btn-reset-all"/, "Apply and Reset belong in the footer");
   for (const id of ["saved-prompts", "sys-prompt", "temp-slider", "temp-value", "topk-slider", "topk-value",
-    "idle-unload", "tab-screenshot-mode", "ollama-model", "ollama-url"]) {
+    "idle-unload", "tab-screenshot-mode", "ollama-model", "ollama-url", "debug-panel-switch"]) {
     assert.ok(panel.slice(0, scrollEnd).includes(`id="${id}"`), `settings body should still contain #${id}`);
   }
   assert.match(sidebarCss, /#settings-panel\s*\{[^}]*max-height/, "the settings panel should cap its height");

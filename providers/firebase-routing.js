@@ -17,7 +17,10 @@
   // prompt goes to the cloud instead of failing on the device. The hybrid SDK has no countTokens.
   const CHARS_PER_TOKEN = 3;
 
-  const REASONS = { none: "", tooLongForDevice: "too-long", tooLongAndCloudOff: "too-long-no-cloud", cloudFailed: "cloud-failed" };
+  const REASONS = {
+    none: "", tooLongForDevice: "too-long", tooLongAndCloudOff: "too-long-no-cloud", cloudFailed: "cloud-failed",
+    shrunkOnDevice: "shrunk-on-device", // the long text was summarised on this device first (firebase-shrink.js)
+  };
 
   function estimateTokens(text) {
     return Math.ceil(String(text ?? "").length / CHARS_PER_TOKEN);
@@ -44,8 +47,9 @@
   // After the answer: on "Cloud first" the SDK answers on-device only when the cloud call failed
   // (network, App Check 403, quota…), and it does so silently. Naming that reason keeps the chip
   // honest: the user picked a cloud model and must see that it did not answer.
-  function reasonAfterAnswer(routing, answeredOnDevice) {
+  function reasonAfterAnswer(routing, answeredOnDevice, shrunk = false) {
     if (routing.mode === "PREFER_IN_CLOUD" && answeredOnDevice) return REASONS.cloudFailed;
+    if (shrunk && answeredOnDevice) return REASONS.shrunkOnDevice;
     return routing.reason;
   }
 
@@ -67,6 +71,13 @@
           "(the panel's console shows the exact error).",
       };
     }
+    if (onDevice && reason === REASONS.shrunkOnDevice) {
+      return {
+        kind: "device",
+        label: "⚡ On-device · Gemini Nano · summarized on device",
+        title: "The text was too long for Gemini Nano, so Chrome's on-device Summarizer shortened it first. Nothing left this computer.",
+      };
+    }
     if (onDevice) {
       return { kind: "device", label: "⚡ On-device · Gemini Nano", title: "Answered by Gemini Nano on this computer; the message did not leave it." };
     }
@@ -76,6 +87,15 @@
       label: `☁️ Cloud · ${cloudModelId}${why}`,
       title: "Answered by Google's Gemini API through Firebase AI Logic; the message was sent to Google.",
     };
+  }
+
+  // For the debug panel: the cloud reports its own token counts (usageMetadata); Nano through
+  // the SDK does not, so the prompt is estimated with the same rule the router uses.
+  function describeTokenUse(promptText, usage) {
+    if (usage?.totalTokenCount) {
+      return `${usage.promptTokenCount ?? "?"} in · ${usage.candidatesTokenCount ?? "?"} out (cloud count)`;
+    }
+    return `~${estimateTokens(promptText).toLocaleString("en-US")} in (estimate)`;
   }
 
   // Cloud structured output takes an OpenAPI-style schema, which rejects some JSON Schema
@@ -111,10 +131,12 @@
     REASONS,
     ON_DEVICE_CONTEXT_TOKENS,
     estimateTokens,
+    fitsOnDevice,
     chooseRequestMode,
     reasonAfterAnswer,
     tooLongForDeviceMessage,
     describeAnswerSource,
+    describeTokenUse,
     toCloudSchema,
     structuredOutputParams,
   };

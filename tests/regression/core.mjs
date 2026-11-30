@@ -162,7 +162,7 @@ assert.match(functionBody(sidebarJs, "loadSettings"), /idleUnloadMinutes/, "idle
 assert.match(functionBody(sidebarJs, "scheduleIdleUnload"), /delayMs\s*===\s*0/, "choosing Never should not schedule an unload");
 const unloadModel = functionBody(sidebarJs, "unloadModel");
 assert.match(unloadModel, /isAnswering\(\)[\s\S]*return/, "unloadModel must never run during generation");
-assert.match(unloadModel, /backendState !== "ready"[\s\S]*markModelUnloaded\(\)/, "only a ready model is unloaded, through the backend state machine");
+assert.match(unloadModel, /backendState !== "ready"[\s\S]*beginModelUnload\(\)[\s\S]*finishModelUnload\(\)/, "only a ready model is unloaded, through the backend state machine's unloading step");
 assert.match(unloadModel, /destroySession\(\)/, "unloadModel should destroy the Nano session");
 assert.match(unloadModel, /unloadOllamaModel\(\)/, "unloadModel should evict the Ollama model");
 assert.match(

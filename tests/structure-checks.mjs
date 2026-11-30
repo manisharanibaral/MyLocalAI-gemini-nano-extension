@@ -108,7 +108,11 @@ await import("./panel/memory.mjs");
 await import("./panel/compaction.mjs");
 await import("./panel/selected-text.mjs");
 await import("./panel/firebase-hybrid.mjs");
+await import("./panel/firebase-shrink.mjs");
 await import("./panel/state-machines.mjs");
+await import("./panel/storage-full.mjs");
+await import("./panel/state-races.mjs");
+await import("./panel/debug-panel.mjs");
 
 // ===================== NO ILLEGAL STATE CHANGES ANYWHERE =====================
 // Every panel booted above ran real flows; none may have tried a move the state diagrams forbid.

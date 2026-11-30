@@ -29,6 +29,7 @@ function setPanelState(next) {
     return false;
   }
   panelState = next;
+  refreshDebugPanel(); // ui/debug-panel.js shows the state while it is on
   return true;
 }
 

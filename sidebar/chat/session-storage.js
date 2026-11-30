@@ -69,11 +69,13 @@ function startNewChatRecord() {
 // Saved chats live in the panel's localStorage (about 5 MB per extension). Base64 screenshots
 // fill that fast, so a save can fail with QuotaExceededError. Then space is freed (see
 // freeSessionStorage) and the user is told what was given up, instead of losing it silently.
-// Returns "saved" | "images-dropped" | "chats-dropped" | "failed".
-function saveAllSessions() {
+// savingId is the chat this save is for (saveConversation); it is never the one deleted to
+// make room. Startup migration and deleting a chat pass none.
+// Returns "saved" | "images-dropped" | "own-images-dropped" | "chats-dropped" | "failed".
+function saveAllSessions(savingId = null) {
   if (tryWriteSessions()) return "saved";
-  const outcome = freeSessionStorage();
-  warnChatSaveProblem(outcome);
+  const outcome = freeSessionStorage(savingId);
+  warnChatSaveProblem(outcome, chatSessions.find((s) => s.id === savingId));
   return outcome;
 }
 
@@ -88,36 +90,52 @@ function tryWriteSessions() {
   }
 }
 
-// Images are far larger than text, so they go first (oldest chat first): a few full-page
-// screenshots must not wipe the chat history. Whole chats are dropped only after that.
-// Returns what had to go for the save to fit: "images-dropped" | "chats-dropped" | "failed".
-function freeSessionStorage() {
+// What goes, least valuable first, until the save fits (other chats oldest first; the list is
+// newest first, so the oldest is last):
+//   1. screenshots in the other chats (their text stays)   → "images-dropped"
+//   2. screenshots in the chat being saved                  → "own-images-dropped"
+//   3. whole other chats                                    → "chats-dropped"
+// The chat being saved is never deleted; if it still doesn't fit → "failed".
+function freeSessionStorage(savingId) {
+  const isSaving = (s) => s.id === savingId;
   for (let i = chatSessions.length - 1; i >= 0; i -= 1) {
+    if (isSaving(chatSessions[i])) continue;
     chatSessions[i] = withoutImages(chatSessions[i]);
     if (tryWriteSessions()) return "images-dropped";
   }
-  while (chatSessions.length > 1) {
-    chatSessions.pop();
+  const savingIndex = chatSessions.findIndex(isSaving);
+  if (savingIndex >= 0) {
+    chatSessions[savingIndex] = withoutImages(chatSessions[savingIndex]);
+    if (tryWriteSessions()) return "own-images-dropped";
+  }
+  for (let i = chatSessions.length - 1; i >= 0 && chatSessions.length > 1; i -= 1) {
+    if (isSaving(chatSessions[i])) continue;
+    chatSessions.splice(i, 1);
     if (tryWriteSessions()) return "chats-dropped";
   }
   return "failed";
 }
 
+// The note names the chat, because a reply can finish (and be saved) after the user opened
+// another one: the note then appears in the open chat and must not say "this chat".
 const CHAT_SAVE_WARNINGS = {
-  "images-dropped": "Storage is full, so screenshots in older saved chats were removed to save this chat. Their text is kept.",
-  "chats-dropped": "Storage is full, so the oldest saved chats were deleted to save this one.",
-  failed: "⚠️ This chat could not be saved: browser storage is full. Delete some chats in History to free space.",
+  "images-dropped": (title) => `Storage is full, so screenshots in older saved chats were removed to save "${title}". Their text is kept.`,
+  "own-images-dropped": (title) => `Storage is full, so "${title}" was saved without its screenshots. Its text is kept.`,
+  "chats-dropped": (title) => `Storage is full, so the oldest saved chats were deleted to save "${title}".`,
+  failed: (title) => `⚠️ "${title}" could not be saved: browser storage is full. Delete some chats in History to free space.`,
 };
 // Each kind of warning is shown once per panel, so a full storage doesn't add a note per reply.
 const shownChatSaveWarnings = new Set();
 
-function warnChatSaveProblem(outcome) {
-  const text = CHAT_SAVE_WARNINGS[outcome];
-  if (!text) return;
+// savedChat is the chat this save was for, or undefined (startup migration, deleting a chat,
+// or the chat could not be kept): then there is no chat to name, so the console has it only.
+function warnChatSaveProblem(outcome, savedChat) {
+  const describe = CHAT_SAVE_WARNINGS[outcome];
+  if (!describe) return;
   logWarn(`Saving chats: ${outcome}`);
-  if (shownChatSaveWarnings.has(outcome)) return;
+  if (!savedChat || shownChatSaveWarnings.has(outcome)) return;
   shownChatSaveWarnings.add(outcome);
-  appendChatNote(text);
+  appendChatNote(describe(savedChat.title || "this chat"));
 }
 
 // A copy, because the open chat shares its message objects and still needs its images.
@@ -161,7 +179,7 @@ function saveConversation(sessionId = currentSessionId, history = chatHistory) {
 
   chatSessions = chatSessions.slice(0, MAX_SAVED_SESSIONS);
 
-  saveAllSessions();
+  saveAllSessions(sessionId);
   if (!historyPanel.classList.contains("hidden")) {
     renderHistoryList();
   }

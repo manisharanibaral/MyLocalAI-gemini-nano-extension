@@ -11,6 +11,9 @@ async function sendMessage(text) {
   // Entered before the first await: a second Enter while the model reloads or the prompt is
   // measured must not send the same message again.
   setPanelState("generating");
+  // Made with the state, not later: Stop or New chat while the model reloads must have
+  // something to abort (sendMessageNow checks it before sending).
+  abortController = new AbortController();
   try {
     await sendMessageNow(text);
   } finally {
@@ -44,6 +47,8 @@ async function sendMessageNow(text) {
     appendMessage("ai", `⚠️ Could not reload the model: ${err.message}`);
     return;
   }
+  // Stopped (Stop, New chat) while the model reloaded: send nothing. The typed text stays.
+  if (abortController.signal.aborted) return;
 
   const imagesToSend = attachedImages;
   const typedPrompt = text.trim() || (attachedImagesNote ? "Summarise this page." : "Describe this image.");
@@ -61,6 +66,7 @@ async function sendMessageNow(text) {
     : typedPrompt;
 
   if (await makeRoomInNano(finalPrompt, imagesToSend)) return;
+  if (abortController.signal.aborted) return; // stopped while the prompt was measured
 
   // Show UI
   welcomeScreen.classList.add("hidden");
@@ -87,8 +93,8 @@ async function sendMessageNow(text) {
   clearAttachedImage();
 
   try {
-    abortController = new AbortController();
-    // All answers share one AbortController, so Stop ends every stream at once.
+    // All answers share the one AbortController made in sendMessage(), so Stop ends every
+    // stream at once.
     const nanoSessions = activeBackend === "nano"
       ? await createNanoVariantSessions(getResponseCount())
       : null;
@@ -222,7 +228,10 @@ async function showResponseError(bubble, err) {
 }
 
 // Stop moves the panel to "stopping"; sendMessage() returns it to idle once the streams end.
+// While generating there is always an abortController (made in sendMessage), so "stopping"
+// always means something was really asked to stop.
 function stopGeneration() {
-  if (panelState === "generating") setPanelState("stopping");
-  if (abortController) abortController.abort();
+  if (panelState !== "generating") return;
+  setPanelState("stopping");
+  abortController.abort();
 }
