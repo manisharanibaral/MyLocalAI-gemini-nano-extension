@@ -1,0 +1,11 @@
+{
+  "name": "mylocalai-pdf-bundle",
+  "private": true,
+  "description": "Copies pdf.js (pdfjs-dist) into ../../vendor/. Gemini Nano and Ollama cannot read PDFs, so the panel pulls the text out on-device first. Chrome extensions cannot load remote scripts, so pdf.js must ship inside the extension.",
+  "scripts": {
+    "build": "node copy-pdfjs.mjs"
+  },
+  "dependencies": {
+    "pdfjs-dist": "6.5.438"
+  }
+}
