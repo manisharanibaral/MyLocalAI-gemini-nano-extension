@@ -1,0 +1,101 @@
+// Firebase hybrid edition: a cloud model that never answers must not hang the panel.
+// The real Firebase SDK waits 3 minutes for the request and has no timeout at all once the
+// stream started, and its "Cloud first" fallback ignores a silent cloud. providers/
+// firebase-cloud-deadline.js gives the cloud a deadline for its first text; these tests drive
+// the booted panel against a fake SDK whose cloud hangs. Part of tests/structure-checks.mjs.
+import assert from "node:assert/strict";
+import { bootPanel, until } from "../helpers/fake-panel.mjs";
+import { fakeFirebaseSdk, firebasePanelOptions, InferenceMode } from "./fake-firebase.mjs";
+
+const SHORT_DEADLINE_MS = 30;
+
+async function hangingCloudPanel({ cloudHangs, deviceStatus = "available", deadlineMs = SHORT_DEADLINE_MS }) {
+  const { sdk, calls } = fakeFirebaseSdk({ cloudHangs });
+  const panel = bootPanel(firebasePanelOptions(sdk, { firebaseRoute: "prefer-cloud", firebaseCloudSwitch: "on" }, { deviceStatus }));
+  await until(() => panel.evaluate("activeBackend") === "firebase", "the Firebase provider");
+  panel.evaluate(`window.MyLocalAIFirebaseCloudDeadline.timing.cloudFirstTextMs = ${deadlineMs}`);
+  return { panel, calls };
+}
+
+function findAll(element, test, found = []) {
+  for (const child of element.children || []) {
+    if (test(child)) found.push(child);
+    findAll(child, test, found);
+  }
+  return found;
+}
+const chips = (panel) => findAll(panel.element("#messages"), (el) => String(el.className).startsWith("msg-source"));
+function recordFinalTexts(panel) {
+  panel.evaluate(`globalThis.finalTexts = [];
+    { const finalize = finalizeMessage; finalizeMessage = (bubble, text, reasoning) => { finalTexts.push(text); return finalize(bubble, text, reasoning); }; }`);
+  return () => panel.evaluate("finalTexts.join('\\n')");
+}
+const chatModes = (calls) => calls.streams.map((call) => call.params.mode);
+
+// ===================== CLOUD FIRST: A SILENT CLOUD → GEMINI NANO ANSWERS =====================
+for (const cloudHangs of ["request", "stream"]) {
+  const { panel, calls } = await hangingCloudPanel({ cloudHangs });
+  const textIn = recordFinalTexts(panel);
+  await panel.evaluate('sendMessage("I am a software developer")');
+  assert.deepEqual(chatModes(calls), [InferenceMode.PREFER_IN_CLOUD, InferenceMode.ONLY_ON_DEVICE],
+    `the cloud ${cloudHangs} hung, so the same message went to Gemini Nano once`);
+  assert.ok(calls.hungAborts >= 1, "the hung cloud request was cancelled, not left running");
+  assert.match(textIn(), /Hello there/, "Nano's answer is shown");
+  assert.equal(panel.evaluate("panelState"), "idle", "and the panel is free again (Stop button gone)");
+  const chip = chips(panel).at(-1);
+  assert.match(chip.textContent, /On-device · Gemini Nano · cloud too slow/, "the chip says the cloud model did not answer");
+  assert.match(chip.title, /gemini-3\.5-flash-lite sent no answer in time/);
+  assert.match(panel.evaluate("tokenInfo.textContent"), /Nano \(cloud too slow\)$/, "so does the footer");
+  assert.ok(panel.logs.warn.some((line) => /sent no text within/.test(line)), "and the console says why");
+
+  // The answer queue is not blocked: the next message is answered as well.
+  await panel.evaluate('sendMessage("And another question")');
+  assert.equal(chatModes(calls).at(-1), InferenceMode.ONLY_ON_DEVICE, "the next message is answered too");
+  assert.equal(panel.evaluate("panelState"), "idle");
+}
+
+// ===================== MEMORY TOOL: A SILENT CLOUD DOES NOT HOLD THE QUEUE =====================
+{
+  const { panel, calls } = await hangingCloudPanel({ cloudHangs: "request" });
+  await panel.evaluate('sendMessage("My name is Asha, please remember it")');
+  await until(() => calls.json.length >= 2, "the memory tool's retry on the device");
+  assert.deepEqual(calls.json.map((call) => call.params.mode), [InferenceMode.PREFER_IN_CLOUD, InferenceMode.ONLY_ON_DEVICE],
+    "the structured-output call gets the same deadline and fallback");
+}
+
+// ===================== CLOUD FIRST WITHOUT NANO: A CLEAR ERROR, NOT A HANG =====================
+{
+  const { panel, calls } = await hangingCloudPanel({ cloudHangs: "stream", deviceStatus: "unavailable" });
+  const textIn = recordFinalTexts(panel);
+  await panel.evaluate('sendMessage("Hello")');
+  assert.deepEqual(chatModes(calls), [InferenceMode.PREFER_IN_CLOUD], "nothing to fall back to");
+  assert.match(textIn(), /gemini-3\.5-flash-lite sent no answer within \d+ seconds/, "the user is told the cloud did not answer");
+  assert.match(textIn(), /Gemini Nano is not ready on this device/, "and why Nano did not step in");
+  assert.equal(panel.evaluate("panelState"), "idle", "the panel is usable again");
+}
+
+// ===================== STOP WHILE THE CLOUD IS SILENT =====================
+{
+  // A long deadline, so only Stop can end the request.
+  const { panel, calls } = await hangingCloudPanel({ cloudHangs: "stream", deadlineMs: 60000 });
+  const sending = panel.evaluate('sendMessage("Hello")');
+  await until(() => calls.streams.length === 1 && calls.hungAborts === 0, "the hung cloud request");
+  panel.evaluate("stopGeneration()");
+  await sending;
+  assert.equal(calls.hungAborts, 1, "Stop cancels the hung request");
+  assert.deepEqual(chatModes(calls), [InferenceMode.PREFER_IN_CLOUD], "and does not ask Nano instead");
+  assert.equal(panel.evaluate("panelState"), "idle");
+}
+
+// ===================== A FAST CLOUD IS LEFT ALONE =====================
+{
+  const { sdk, calls } = fakeFirebaseSdk();
+  const panel = bootPanel(firebasePanelOptions(sdk, { firebaseRoute: "prefer-cloud", firebaseCloudSwitch: "on" }));
+  await until(() => panel.evaluate("activeBackend") === "firebase", "the Firebase provider");
+  panel.evaluate(`window.MyLocalAIFirebaseCloudDeadline.timing.cloudFirstTextMs = ${SHORT_DEADLINE_MS}`);
+  await panel.evaluate('sendMessage("Hi")');
+  await new Promise((resolve) => setTimeout(resolve, SHORT_DEADLINE_MS * 3));
+  assert.deepEqual(chatModes(calls), [InferenceMode.PREFER_IN_CLOUD], "one request, no retry");
+  assert.match(chips(panel).at(-1).textContent, /Cloud · gemini-3\.5-flash-lite/, "answered by the cloud");
+  assert.equal(panel.logs.warn.some((line) => /Gemini Nano answers instead/.test(line)), false, "the deadline did not fire late");
+}
