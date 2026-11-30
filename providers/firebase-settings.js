@@ -34,9 +34,73 @@
 
   const STORAGE_KEYS = {
     route: "firebaseRoute", cloudModel: "firebaseCloudModel", cloudSwitch: "firebaseCloudSwitch", launchChoice: "firebaseLaunchChoice",
+    thinking: "firebaseThinking",
   };
   // "Cloud & internet" switch. Off overrides every cloud choice without forgetting it.
   const CLOUD_SWITCH = { on: true, off: false };
+
+  // How hard the cloud model thinks before answering. "default" sends nothing, so the model picks
+  // its own level. The levels are the Gemini API's thinkingLevel values (sent as plain strings:
+  // the bundled SDK passes thinkingConfig through and has no ThinkingLevel enum). MINIMAL is left
+  // out because the docs say it returns a 400 on the Gemini 4 and 3.7/3.8 models.
+  const THINKING_CHOICES = {
+    default: { label: "Model default", level: null },
+    low: { label: "Low · quicker", level: "LOW" },
+    medium: { label: "Medium", level: "MEDIUM" },
+    high: { label: "High · slower, best on hard questions", level: "HIGH" },
+  };
+  const DEFAULT_THINKING = "default";
+
+  // thinkingLevel is for Gemini 3.x and 4 models. Gemini 2.5 models take thinkingBudget instead
+  // and reject thinkingLevel, so a Remote Config name for one of them gets no thinking setting.
+  function supportsThinkingLevel(modelId) {
+    return /^gemini-[34][.-]/.test(modelId);
+  }
+
+  // Gemini 3 Pro launched with LOW and HIGH only; MEDIUM would be a 400 on every request.
+  // An unsupported level falls back to the model's default rather than failing.
+  function supportsLevel(modelId, level) {
+    return level !== "MEDIUM" || !/^gemini-3(\.0)?-pro/.test(modelId);
+  }
+
+  // The thinkingConfig for one cloud request, or null when nothing should be sent. Pure, so the
+  // tests can check each case without the SDK.
+  function thinkingConfigFor(modelId, choice) {
+    const level = THINKING_CHOICES[choice]?.level;
+    if (!level || !supportsThinkingLevel(modelId) || !supportsLevel(modelId, level)) return null;
+    return { thinkingLevel: level };
+  }
+
+  // Gemini counts thought tokens against maxOutputTokens, so a Short cap plus High thinking
+  // could leave no room for the answer. Same allowance as Ollama's THINKING_TOKEN_ALLOWANCE.
+  const THINKING_TOKEN_ALLOWANCE = 2048;
+
+  // The generation settings for one cloud chat request. It lives here because the Thinking choice
+  // does. maxOutputTokens is the "Answer length" cap: the cloud bills per token, so this is where
+  // the cap matters most; null (Long) leaves the model's own limit.
+  function cloudGenerationConfig(settings, modelId) {
+    const config = { temperature: settings.temperature, topK: settings.topK };
+    if (settings.maxOutputTokens) config.maxOutputTokens = settings.maxOutputTokens;
+    const thinkingConfig = thinkingConfigFor(modelId, currentThinking());
+    if (thinkingConfig) config.thinkingConfig = thinkingConfig;
+    if (thinkingConfig && config.maxOutputTokens) config.maxOutputTokens += THINKING_TOKEN_ALLOWANCE;
+    return config;
+  }
+
+  // The Thinking select is built here, not in sidebar.html (which is at its 500-line limit). It sits
+  // right after the cloud model select, in the same card. Its options are our own constants.
+  function mountThinkingControl() {
+    const modelSelect = $("firebase-cloud-model");
+    if (!modelSelect || $("firebase-thinking")) return;
+    const options = Object.entries(THINKING_CHOICES)
+      .map(([key, choice]) => `<option value="${key}">${choice.label}</option>`).join("");
+    const group = document.createElement("div");
+    group.className = "settings-group";
+    group.innerHTML = '<label class="settings-label" for="firebase-thinking">Thinking <span class="settings-hint">· cloud only; from the next message</span></label>'
+      + `<div class="select-wrap"><select id="firebase-thinking" class="settings-input">${options}</select>`
+      + '<svg class="select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg></div>';
+    modelSelect.closest(".settings-group").after(group);
+  }
 
   // ===================== STORAGE AND SETTINGS CARD =====================
   const $ = (id) => document.getElementById(id);
@@ -59,6 +123,7 @@
   // With the switch off, every request is on-device only, so no chat text can reach the cloud.
   function currentRoute() { return isCloudAllowed() ? readStored(STORAGE_KEYS.route, ROUTES, DEFAULT_ROUTE) : DEFAULT_ROUTE; }
   function currentCloudModel() { return readStored(STORAGE_KEYS.cloudModel, CLOUD_MODELS, DEFAULT_CLOUD_MODEL); }
+  function currentThinking() { return readStored(STORAGE_KEYS.thinking, THINKING_CHOICES, DEFAULT_THINKING); }
 
   // Fills and wires the "Firebase AI Logic" settings card and the overlay's cloud opt-in button.
   // onSettingsChanged: the sidebar's way to rebuild the model (and its UI) right away.
@@ -69,6 +134,7 @@
     if (settingsBound || !card || !routeSelect || !modelSelect) return;
     settingsBound = true;
     card.classList.remove("hidden");
+    mountThinkingControl();
     syncSettingsControls();
 
     $("firebase-cloud-switch")?.addEventListener("change", (event) => {
@@ -79,6 +145,7 @@
     // Saved immediately; "Apply & Restart Session" (or Retry) rebuilds the model with them.
     routeSelect.addEventListener("change", () => { storeSetting(STORAGE_KEYS.route, routeSelect.value); syncSettingsControls(); });
     modelSelect.addEventListener("change", () => storeSetting(STORAGE_KEYS.cloudModel, modelSelect.value));
+    $("firebase-thinking")?.addEventListener("change", (event) => storeSetting(STORAGE_KEYS.thinking, event.target.value));
 
     $("btn-firebase-enable-cloud")?.addEventListener("click", () => {
       // The user explicitly opts in to the cloud fallback from the error overlay.
@@ -106,6 +173,15 @@
     modelSelect.value = currentCloudModel();
     // The cloud model only matters when the route can reach the cloud.
     modelSelect.disabled = !ROUTES[currentRoute()].usesCloud;
+    syncThinkingControl();
+  }
+
+  // Thinking only reaches the cloud, so the select is greyed out when no cloud request can happen.
+  function syncThinkingControl() {
+    const thinkingSelect = $("firebase-thinking");
+    if (!thinkingSelect) return;
+    thinkingSelect.value = currentThinking();
+    thinkingSelect.disabled = !ROUTES[currentRoute()].usesCloud;
   }
 
   // Replaces the built-in cloud model names with Remote Config's. Returns the ones applied;
@@ -227,9 +303,13 @@
   window.MyLocalAIFirebaseSettings = {
     ROUTES,
     CLOUD_MODELS,
+    THINKING_CHOICES,
     isCloudAllowed,
     currentRoute,
     currentCloudModel,
+    currentThinking,
+    thinkingConfigFor,
+    cloudGenerationConfig,
     applyCloudModelNames,
     bindSettingsUI,
     setCloudOptInVisible,

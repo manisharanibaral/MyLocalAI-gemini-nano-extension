@@ -103,6 +103,29 @@ monitored as usual.
 - Helpers: `Schema.object({ properties, optionalProperties })`, `Schema.array`,
   `Schema.string`, `Schema.number`, `Schema.enumString({ enum })`.
 
+## Thinking (cloud only), added 2026-11-30
+
+- Set `generationConfig.thinkingConfig = { thinkingLevel: "LOW" | "MEDIUM" | "HIGH" }` on the cloud
+  model (docs: https://firebase.google.com/docs/ai-logic/thinking, ThinkingConfig reference:
+  https://firebase.google.com/docs/reference/js/ai.thinkingconfig). `MINIMAL` returns 400 on the
+  Gemini 4 and 3.7/3.8 models, so the app does not offer it.
+- The bundled SDK (firebase 13.4.0, `vendor/firebase-ai.js`) has **no `ThinkingLevel` enum export**.
+  It passes `thinkingConfig` through and rejects `thinkingBudget` and `thinkingLevel` set together.
+  So the app sends the plain strings. Verified only by reading the bundle; not yet by a live call.
+- `thinkingLevel` is for Gemini 3.x and 4 models. 2.5 models take `thinkingBudget` and reject
+  `thinkingLevel`, so `thinkingConfigFor` (providers/firebase-settings.js) sends nothing for them.
+- Nano has no documented thinking option. The memory tool's JSON calls leave thinking out.
+- Unverified whether thought tokens count against `maxOutputTokens`; to be safe the cloud path adds
+  `THINKING_TOKEN_ALLOWANCE` (2048, same as Ollama) to the cap whenever a level is sent.
+- Gemini 3 Pro (`gemini-3-pro*`) launched with LOW/HIGH only, so MEDIUM falls back to the model default.
+
+## Token counts (how the app shows them)
+
+- Cloud answers: exact (`usageMetadata`). Nano through the SDK: the input (prompt + system prompt) is
+  estimated at 3 characters per token, and the output is not counted. A cloud answer without
+  `usageMetadata` is estimated the same way; the debug panel says "cloud sent no count". Estimates are marked with `≈` everywhere they are shown
+  (providers/firebase-routing.js, `TOKEN_USE` kinds: none, estimate, cloud).
+
 ## App Check (required)
 
 - **Auto-enforced for AI Logic in all projects since Nov 2, 2026.** Can be un-enforced only

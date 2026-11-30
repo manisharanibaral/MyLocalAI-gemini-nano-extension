@@ -52,7 +52,7 @@
   // really wrote it (the cloud one otherwise denies being a Google model). Same wording as
   // the sidebar's modelIdentityLine for Nano and Ollama.
   const IDENTITY_PREFIX = "About you: MyLocalAI is this Chrome extension; the model answering is";
-  const IDENTITY_SUFFIX = "If asked what model you are or who made you, say so plainly.";
+  const IDENTITY_SUFFIX = "If asked what model you are, what your name is, or who made you, say so plainly; otherwise do not mention it.";
 
   function withCloudIdentity(systemPrompt, modelName) {
     return joinPrompt(systemPrompt, `${IDENTITY_PREFIX} ${modelName}, a Google Gemini model running in Google's cloud through Firebase AI Logic. ${IDENTITY_SUFFIX}`);

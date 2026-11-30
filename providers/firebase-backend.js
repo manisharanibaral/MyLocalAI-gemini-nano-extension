@@ -29,17 +29,20 @@
   let lastAnswerReason = "";        // a REASONS value, e.g. "cloud-failed", for the footer label
   let lastSetupError = "";
   let lastTokenUse = "";            // describeTokenUse() of the last answer, for the debug panel
+  let lastTokenSummary = null;      // tokenUseSummary() of the last answer, for the footer
 
   // ===================== SETTINGS =====================
   // In providers/firebase-settings.js, which sidebar.html loads first.
   const {
     ROUTES, CLOUD_MODELS, isCloudAllowed, currentRoute, currentCloudModel, applyCloudModelNames,
     bindSettingsUI, setCloudOptInVisible, needsLaunchChoice, askLaunchChoice, listModels, selectModel,
+    cloudGenerationConfig,
   } = window.MyLocalAIFirebaseSettings;
 
   // In providers/firebase-routing.js (per-request routing, answer labels, structured output).
   const {
     REASONS, cloudStatusNote, fitsOnDevice, chooseRequestMode, reasonAfterAnswer, tooLongForDeviceMessage, describeAnswerSource, describeTokenUse, structuredOutputParams,
+    tokenUseSummary, formatTokenUse, TOKEN_USE,
   } = window.MyLocalAIFirebaseRouting;
   // In providers/firebase-shrink.js: Chrome's on-device Summarizer, tried before a long page leaves the device.
   const { shrinkLastPage } = window.MyLocalAIFirebaseShrink;
@@ -184,7 +187,7 @@
       inCloudParams: {
         model: cloudModelName,
         systemInstruction: withCloudIdentity(settings.systemPrompt, cloudModelName),
-        generationConfig: cloudGenerationConfig(settings),
+        generationConfig: cloudGenerationConfig(settings, cloudModelName),
       },
       onDeviceParams: {
         createOptions: {
@@ -194,14 +197,6 @@
         },
       },
     };
-  }
-
-  // maxOutputTokens is the "Answer length" cap. The cloud bills per token, so this is where
-  // the cap matters most; null (Long) leaves the model's own limit.
-  function cloudGenerationConfig(settings) {
-    const config = { temperature: settings.temperature, topK: settings.topK };
-    if (settings.maxOutputTokens) config.maxOutputTokens = settings.maxOutputTokens;
-    return config;
   }
 
   // Chrome accepts temperature/topK only together and only within its params() limits;
@@ -257,8 +252,10 @@
       deviceReady: () => deviceModel.status === "available",
       cloudModelName: CLOUD_MODELS[currentCloudModel()].id,
     });
-    lastTokenUse = describeTokenUse(prompt, answer.usage);
     lastInferenceSource = answer.source || sourceImpliedByMode(fallback ? "ONLY_ON_DEVICE" : routing.mode);
+    const tokenOptions = { systemPrompt: settings.systemPrompt, inCloud: !answeredOnDevice() };
+    lastTokenUse = describeTokenUse(prompt, answer.usage, tokenOptions);
+    lastTokenSummary = tokenUseSummary(prompt, answer.usage, tokenOptions);
     lastAnswerReason = fallback === "timed-out" ? REASONS.cloudTimedOut : reasonAfterAnswer(routing, answeredOnDevice(), shrunk);
     if (lastAnswerReason === REASONS.cloudFailed && !fallback) {
       console.warn("[MyLocalAI] Cloud first: the cloud request failed, so Gemini Nano answered. See the @firebase errors above (App Check 403 = debug token not registered).");
@@ -355,6 +352,9 @@
     const params = buildModelParams(settings, modeKey, currentCloudModel());
     const output = structuredOutputParams(schema);
     params.inCloudParams.generationConfig = { ...params.inCloudParams.generationConfig, ...output.cloudGenerationConfig };
+    // The memory tool and chat compaction run after replies, so the "Thinking" setting (meant for
+    // answers) is left out here: a slow thinking pass would hold up every next message.
+    delete params.inCloudParams.generationConfig.thinkingConfig;
     params.onDeviceParams.promptOptions = output.devicePromptOptions;
     // A separate model: the chat model's on-device session must not get the JSON constraint.
     const result = await raceWithSignal(sdk.getGenerativeModel(ai, params).generateContent(prompt, { signal }), signal);
@@ -448,7 +448,8 @@
     const where = lastInferenceSource === firebaseServices?.sdk.InferenceSource.ON_DEVICE
       ? `Nano${cloudStatusNote(lastAnswerReason)}`
       : "cloud";
-    return `${count} · ${where}`;
+    const tokens = formatTokenUse(lastTokenSummary || { kind: TOKEN_USE.none });
+    return [tokens, count, where].filter(Boolean).join(" · ");
   }
 
   // Rows for the sidebar's debug panel (sidebar/ui/debug-panel.js); they replace its rows of the same name.

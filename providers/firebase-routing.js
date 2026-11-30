@@ -16,6 +16,8 @@
   // English averages ~4 characters per token. Counting 3 errs towards "too long", so a borderline
   // prompt goes to the cloud instead of failing on the device. The hybrid SDK has no countTokens.
   const CHARS_PER_TOKEN = 3;
+  // Put in front of any token count that is an estimate, never in front of an exact count.
+  const APPROX_SIGN = "≈";
 
   const REASONS = {
     none: "", tooLongForDevice: "too-long", tooLongAndCloudOff: "too-long-no-cloud", cloudFailed: "cloud-failed",
@@ -67,7 +69,7 @@
 
   function tooLongForDeviceMessage(request) {
     const tokens = estimateTokens(request.promptText) + estimateTokens(request.systemPrompt);
-    return `This message is too long for on-device Gemini Nano (~${tokens.toLocaleString("en-US")} tokens; ` +
+    return `This message is too long for on-device Gemini Nano (${APPROX_SIGN}${tokens.toLocaleString("en-US")} tokens; ` +
       `about ${(ON_DEVICE_CONTEXT_TOKENS - ON_DEVICE_ANSWER_RESERVE_TOKENS).toLocaleString("en-US")} fit). ` +
       "Shorten it, or choose \"On-device first, cloud Gemini fallback\" in Settings so long documents go to the cloud.";
   }
@@ -109,13 +111,56 @@
     };
   }
 
-  // For the debug panel: the cloud reports its own token counts (usageMetadata); Nano through
-  // the SDK does not, so the prompt is estimated with the same rule the router uses.
-  function describeTokenUse(promptText, usage) {
+  // Token counts come in two kinds. The cloud reports its own (usageMetadata): exact. Nano,
+  // through the SDK, reports nothing, so its prompt is estimated with the router's rule: approximate,
+  // and every place that shows it puts APPROX_SIGN in front.
+  // The explicit states a token count can be in. Nothing else is a valid kind.
+  const TOKEN_USE = {
+    none: "none",         // no answer yet, so nothing to show
+    estimate: "estimate", // Nano through the SDK: the input is estimated, the output not counted
+    cloud: "cloud",       // the cloud's own usageMetadata: exact
+  };
+
+  // Decides the kind from the one answer that just finished. Usage from the cloud wins; otherwise
+  // the prompt is estimated, since the SDK does not report Nano's counts. The system prompt
+  // (memories, identity line) is counted too, as in tooLongForDeviceMessage. inCloud marks a
+  // cloud answer that came without usageMetadata, so the debug panel can say why it is an estimate.
+  function tokenUseSummary(promptText, usage, { systemPrompt = "", inCloud = false } = {}) {
     if (usage?.totalTokenCount) {
-      return `${usage.promptTokenCount ?? "?"} in · ${usage.candidatesTokenCount ?? "?"} out (cloud count)`;
+      return { kind: TOKEN_USE.cloud, inTokens: usage.promptTokenCount ?? null, outTokens: usage.candidatesTokenCount ?? null };
     }
-    return `~${estimateTokens(promptText).toLocaleString("en-US")} in (estimate)`;
+    const inTokens = estimateTokens(promptText) + estimateTokens(systemPrompt);
+    return { kind: TOKEN_USE.estimate, inTokens, outTokens: null, cloudSentNoCount: inCloud };
+  }
+
+  // Footer text for each kind. Only an estimate gets APPROX_SIGN, so the sign always means "not exact".
+  function formatTokenUse(summary) {
+    switch (summary.kind) {
+      case TOKEN_USE.cloud:
+        return `${formatCount(summary.inTokens)} in · ${formatCount(summary.outTokens)} out tokens`;
+      case TOKEN_USE.estimate:
+        return `${APPROX_SIGN}${formatCount(summary.inTokens)} in tokens`;
+      default:
+        return "";
+    }
+  }
+
+  // Debug panel text. The cloud's count is labelled as such; an estimate says so too.
+  function describeTokenUse(promptText, usage, options) {
+    const summary = tokenUseSummary(promptText, usage, options);
+    switch (summary.kind) {
+      case TOKEN_USE.cloud:
+        return `${formatCount(summary.inTokens)} in · ${formatCount(summary.outTokens)} out (cloud count)`;
+      case TOKEN_USE.estimate:
+        return `${APPROX_SIGN}${formatCount(summary.inTokens)} in (${summary.cloudSentNoCount ? "estimate, cloud sent no count" : "estimate"})`;
+      default:
+        return "—";
+    }
+  }
+
+  // A missing count shows as "?" rather than 0, which would look like a real measurement.
+  function formatCount(n) {
+    return n === null ? "?" : n.toLocaleString("en-US");
   }
 
   // Cloud structured output takes an OpenAPI-style schema, which rejects some JSON Schema
@@ -159,6 +204,10 @@
     tooLongForDeviceMessage,
     describeAnswerSource,
     describeTokenUse,
+    TOKEN_USE,
+    tokenUseSummary,
+    formatTokenUse,
+    APPROX_SIGN,
     toCloudSchema,
     structuredOutputParams,
   };

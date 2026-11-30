@@ -315,7 +315,7 @@ assert.match(backendJs, /\.generateContent\(prompt/, "structured output calls Fi
     { temperature: 0.5, topK: 3, maxOutputTokens: 400 }, "Short/Normal cap the paid cloud answer");
   assert.equal("maxOutputTokens" in cloudGenerationConfig({ temperature: 0.5, topK: 3, maxOutputTokens: null }), false,
     "Long leaves the model's own limit");
-  assert.match(backendJs, /inCloudParams: \{[\s\S]*generationConfig: cloudGenerationConfig\(settings\)/, "the cloud params use it");
+  assert.match(backendJs, /inCloudParams: \{[\s\S]*generationConfig: cloudGenerationConfig\(settings, cloudModelName\)/, "the cloud params use it, with the model's name");
 }
 
 // ===== Prompt-bar model switcher: the provider lists its models and applies a choice =====
@@ -371,7 +371,8 @@ assert.match(backendJs, /\.generateContent\(prompt/, "structured output calls Fi
 {
   const stored = new Map([["firebaseRoute", "prefer-cloud"], ["firebaseCloudModel", "frontier"]]);
   const routeSelect = { value: "", disabled: false, addEventListener() { } };
-  const modelSelect = { value: "", disabled: false, addEventListener() { } };
+  const inserted = [];
+  const modelSelect = { value: "", disabled: false, addEventListener() { }, closest: () => ({ after: (node) => inserted.push(node) }) };
   const cloudSwitch = { checked: true, listeners: {}, addEventListener(type, fn) { this.listeners[type] = fn; } };
   const card = { classList: { remove() { } } };
   const elements = { "firebase-settings": card, "firebase-route": routeSelect, "firebase-cloud-model": modelSelect, "firebase-cloud-switch": cloudSwitch };
@@ -379,13 +380,16 @@ assert.match(backendJs, /\.generateContent\(prompt/, "structured output calls Fi
     window: {},
     console,
     localStorage: { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) },
-    document: { getElementById: (id) => elements[id] ?? null },
+    document: { getElementById: (id) => elements[id] ?? null, createElement: () => ({ className: "", innerHTML: "" }) },
   };
   const provider = loadProvider(sandbox);
   assert.equal(provider.isCloudAllowed(), true, "the switch is on by default, so existing choices keep working");
 
   let restarts = 0;
   provider.bindSettingsUI({ onSettingsChanged: () => { restarts += 1; } });
+  assert.equal(inserted.length, 1, "the Thinking control is built once, after the cloud model select");
+  assert.match(inserted[0].innerHTML, /<select id="firebase-thinking"/, "as a select with the Thinking id");
+  assert.match(inserted[0].innerHTML, /<option value="high">/, "its options come from the choices");
   cloudSwitch.checked = false;
   cloudSwitch.listeners.change({ target: cloudSwitch });
   assert.equal(stored.get("firebaseCloudSwitch"), "off", "the switch is saved");
@@ -491,5 +495,6 @@ console.log("Firebase shrink checks passed");
   reader.abort(new Error("gave up"));
   await assert.rejects(reading, /gave up/, "a silent stream cannot hold the answer for ever");
 }
-
 console.log("Firebase cloud deadline checks passed");
+
+await import("./firebase/thinking-and-tokens.mjs"); // logs its own pass line

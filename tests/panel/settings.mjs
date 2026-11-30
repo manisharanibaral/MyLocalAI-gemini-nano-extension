@@ -63,7 +63,8 @@ const userPart = (systemPrompt) => systemPrompt.split("\n\nAbout you:")[0];
   await panel.evaluate('sendMessage("which model are you?")');
   assert.match(systemPromptSent(ollama), /\n\nAbout you: .*the model answering is llama3\.2:3b, running locally through Ollama/,
     "Ollama's prompt names the chosen Ollama model, after a custom prompt too");
-  assert.match(systemPromptSent(ollama), /If asked what model you are or who made you, say so plainly\./);
+  assert.match(systemPromptSent(ollama), /If asked what model you are, what your name is, or who made you, say so plainly; otherwise do not mention it\./,
+    "the model names itself only when asked, not in every reply");
   assert.equal(panel.evaluate("getSystemPrompt()").includes("About you:"), false,
     "without a backend (what providers get) there is no line, so a hybrid provider can add its own per side");
 }

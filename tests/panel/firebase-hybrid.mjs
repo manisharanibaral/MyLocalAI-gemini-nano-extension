@@ -6,9 +6,9 @@ import assert from "node:assert/strict";
 import { bootPanel, until } from "../helpers/fake-panel.mjs";
 import { fakeFirebaseSdk, firebasePanelOptions, InferenceMode } from "./fake-firebase.mjs";
 
-async function firebasePanel({ route, jsonAnswer, remoteValues, cloudFails } = {}) {
+async function firebasePanel({ route, jsonAnswer, remoteValues, cloudFails, stored = {} } = {}) {
   const { sdk, calls, publishRemoteValues } = fakeFirebaseSdk({ jsonAnswer, remoteValues, cloudFails });
-  const panel = bootPanel(firebasePanelOptions(sdk, route ? { firebaseRoute: route } : {}));
+  const panel = bootPanel(firebasePanelOptions(sdk, { ...(route ? { firebaseRoute: route } : {}), ...stored }));
   await until(() => panel.evaluate("activeBackend") === "firebase", "the Firebase provider");
   return { panel, calls, publishRemoteValues };
 }
@@ -59,6 +59,8 @@ const LONG_DOCUMENT = "The quarterly report covers revenue, hiring and risks. ".
   await panel.evaluate('sendMessage("Thanks, and a short follow-up?")');
   assert.equal(calls.streams.at(-1).params.mode, InferenceMode.PREFER_ON_DEVICE, "the next short message is back on the device");
   assert.match(panel.evaluate("tokenInfo.textContent"), /msgs · Nano$/, "the footer follows the last answer");
+  assert.match(panel.evaluate("tokenInfo.textContent"), /^≈\d[\d,]* in tokens · \d+ msgs · Nano$/,
+    "an on-device answer's input count is an estimate, so the footer marks it with ≈");
 }
 
 // ===================== ON-DEVICE ONLY: A LONG MESSAGE NEVER REACHES THE CLOUD =====================
@@ -78,10 +80,14 @@ const LONG_DOCUMENT = "The quarterly report covers revenue, hiring and risks. ".
 // ===================== MEMORY TOOL: FIREBASE HYBRID STRUCTURED OUTPUT =====================
 {
   const jsonAnswer = JSON.stringify({ action: "create", title: "Name", description: "The user is called Asha." });
-  const { panel, calls } = await firebasePanel({ route: "prefer-device", jsonAnswer });
+  const { panel, calls } = await firebasePanel({ route: "prefer-device", jsonAnswer, stored: { firebaseThinking: "high" } });
   await panel.evaluate('sendMessage("My name is Asha, please remember it")');
   await until(() => calls.json.length > 0, "the memory tool call");
   const { params, request } = calls.json[0];
+  // Thinking reaches the chat's cloud request but never the memory tool's JSON call.
+  assert.deepEqual(calls.streams[0].params.inCloudParams.generationConfig.thinkingConfig, { thinkingLevel: "HIGH" },
+    "the chat answer thinks at the chosen level");
+  assert.equal("thinkingConfig" in params.inCloudParams.generationConfig, false, "the memory tool's JSON call does not think");
   const schema = JSON.parse(JSON.stringify(panel.evaluate("MEMORY_TOOL_SCHEMA")));
   assert.deepEqual(params.onDeviceParams.promptOptions.responseConstraint, schema, "Nano gets the full JSON schema");
   assert.equal(params.inCloudParams.generationConfig.responseMimeType, "application/json", "the cloud is asked for JSON");

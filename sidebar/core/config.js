@@ -102,7 +102,7 @@ const DEFAULT_SYSTEM_PROMPT = `You are MyLocalAI, a helpful, accurate assistant.
 - Use Markdown: ## headings for long answers, numbered steps, bullet lists, tables for comparisons, fenced code with a language tag.`;
 // Wraps the model's name in the line getSystemPrompt adds (modelIdentityLine in core/settings.js).
 const MODEL_IDENTITY_PREFIX = "About you: MyLocalAI is this Chrome extension; the model answering is";
-const MODEL_IDENTITY_SUFFIX = "If asked what model you are or who made you, say so plainly.";
+const MODEL_IDENTITY_SUFFIX = "If asked what model you are, what your name is, or who made you, say so plainly; otherwise do not mention it.";
 
 // ===================== MEMORY (facts the user lets MyLocalAI keep) =====================
 // Every memory is added to the system prompt, so these caps keep it small enough for Gemini
@@ -117,6 +117,11 @@ const MAX_MEMORY_DESCRIPTION_CHARS = 240;
 const MAX_SAVED_MEMORY_HINT_CHARS = 60;
 // Only this much of a message is shown to the memory tool; long pastes are rarely about the user.
 const MAX_MEMORY_INPUT_CHARS = 1000;
+// How long the memory tool waits for its JSON answer. It runs after the reply, so waiting
+// costs the user nothing. It must outlast a provider's own cloud deadline plus its retry on
+// Gemini Nano (Firebase gives a cloud model 60 s): a shorter wait cancelled slow cloud models
+// such as gemini-4-hydrogen before they answered, and nothing was saved.
+const MEMORY_TOOL_TIMEOUT_MS = 120000;
 
 // ===================== AUTO-COMPACT (long chats) =====================
 // Past either limit, a chat's older messages are summarised by the model (chat/compaction.js),
