@@ -237,16 +237,16 @@ async function assertFailsAndRestores({ onCapture, signal, expected, message }) 
   const stateErrors = [];
   const sandbox = loadFunctions(["setAttachedImages", "clearAttachedImage", "endPageCapture", "updateSendButton", ...PANEL_STATE_FUNCTIONS], {
     ...panelStateStubs("idle", stateErrors),
-    attachedImages: [], attachedImagesNote: "", attachedImageIsAuto: true, pageCapture: null,
+    attachedImages: [], attachedImagesNote: "", attachmentSource: "auto", attachedPage: null, pageCapture: null,
     userInput: { value: "" }, btnSend: { disabled: true }, fileUpload: { value: "x" },
     imagePreviewCard: { classList: { add() { }, remove() { } } }, imagePreviewThumbs: { replaceChildren() { } }, imagePreviewText: {},
     showImagePreview: (urls, label) => preview.push([urls.length, label]),
     closeImageViewer() { },
-  }, { consts: ["PANEL_TRANSITIONS"] });
-  sandbox.setAttachedImages(["data:image/jpeg;base64,A", "data:image/jpeg;base64,B"], "Whole page", "note");
+  }, { consts: ["PANEL_TRANSITIONS", "ATTACHMENT_TRANSITIONS"] });
+  sandbox.setAttachedImages(["data:image/jpeg;base64,A", "data:image/jpeg;base64,B"], "Whole page", { note: "note" });
   assert.deepEqual([...sandbox.attachedImages], ["A", "B"]);
   assert.equal(sandbox.attachedImagesNote, "note");
-  assert.equal(sandbox.attachedImageIsAuto, false, "a page capture is the user's own choice, never auto-replaced");
+  assert.equal(sandbox.attachmentSource, "user", "a page capture is the user's own choice, never auto-replaced");
   assert.equal(sandbox.btnSend.disabled, false, "images alone can be sent");
   assert.deepEqual(preview, [[2, "Whole page"]]);
 
@@ -262,6 +262,7 @@ async function assertFailsAndRestores({ onCapture, signal, expected, message }) 
   assert.equal(sandbox.panelState, "idle", "cancelling a capture returns the panel to idle");
   assert.deepEqual([...sandbox.attachedImages], []);
   assert.equal(sandbox.attachedImagesNote, "");
+  assert.equal(sandbox.attachmentSource, "none");
   assert.equal(sandbox.btnSend.disabled, false, "typed text can be sent again");
 
   // Clearing the prompt bar while an answer is sent must leave the answer's state alone.
@@ -282,7 +283,8 @@ assert.match(sidebarHtml, /id="image-preview-thumbs"/);
 assert.match(sidebarJs, /btnScreenshotPage\.addEventListener\("click", screenshotFullPageFromMenu\)/);
 assert.match(functionSource(sidebarJs, "screenshotFullPageFromMenu"), /\{\s*closeAttachMenu\(\);\s*const granted = await requestTabAccess\(\);/,
   "site access is requested while the click still counts as a user gesture");
-assert.match(functionSource(sidebarJs, "refreshAutoScreenshot"), /if \(isCapturing\(\)\) return;/, "auto screenshots stay out of a running capture");
+assert.match(functionSource(sidebarJs, "refreshAutoScreenshot"), /if \(!mayAttachAutoScreenshot\(\)\) return;/, "auto screenshots stay out of a running capture");
+assert.match(functionSource(sidebarJs, "mayAttachAutoScreenshot"), /!isCapturing\(\)/, "a running capture owns the prompt bar");
 assert.match(functionSource(sidebarJs, "sendMessage"), /if \(panelState !== "idle"\) return;/, "Enter can't send half a capture");
 assert.match(functionSource(sidebarJs, "sendMessageNow"), /if \(attachedImagesNote\) promptPreamble\.push\(attachedImagesNote\);/, "the model is told the images are one page");
 assert.match(functionSource(sidebarJs, "processImage"), /if \(isCapturing\(\)\) clearAttachedImage\(\);/, "the user's own image cancels a capture");

@@ -36,7 +36,7 @@ import { functionSource, sidebarCss, sidebarHtml, sidebarJs } from "../helpers/s
   const sandbox = loadFunctions(["removeAttachedImage", "describePageParts", "toImageDataUrl"], {
     attachedImages: original,
     attachedImagesNote: "old",
-    attachedImageIsAuto: true,
+    attachmentSource: "auto",
     attachedPage: { title: "Docs", parts: [1, 2, 3], captured: 3, total: 3, stopped: false },
     showImagePreview: (urls, label) => labels.push([urls, label]),
     updateSendButton() { },
@@ -47,7 +47,7 @@ import { functionSource, sidebarCss, sidebarHtml, sidebarJs } from "../helpers/s
   assert.deepEqual(original, ["A", "B", "C"], "a message being sent keeps its own list");
   assert.deepEqual(plain(sandbox.attachedPage.parts), [1, 3]);
   assert.match(sandbox.attachedImagesNote, /parts 1, 3 of 3/);
-  assert.equal(sandbox.attachedImageIsAuto, false, "a hand-picked set is never auto-replaced");
+  assert.equal(sandbox.attachmentSource, "user", "a hand-picked set is never auto-replaced");
   assert.deepEqual(plain(labels), [[["data:image/jpeg;base64,A", "data:image/jpeg;base64,C"], "2 of 3 page parts · Docs"]]);
   sandbox.removeAttachedImage(0);
   assert.deepEqual(plain(sandbox.attachedImages), ["C"]);
@@ -99,6 +99,6 @@ assert.match(functionSource(sidebarJs, "createThumbnail"), /openImageViewer\(ind
 for (const name of ["setAttachedImages", "clearAttachedImage"]) {
   assert.match(functionSource(sidebarJs, name), /closeImageViewer\(\);/, `${name} closes a viewer showing old images`);
 }
-assert.match(functionSource(sidebarJs, "refreshAutoScreenshot"), /if \(imageViewer\.open\) return;/,
+assert.match(functionSource(sidebarJs, "mayAttachAutoScreenshot"), /!imageViewer\.open/,
   "an automatic screenshot doesn't replace the image being previewed");
 assert.match(sidebarCss, /\.image-viewer\[open\] \{ display: flex;/, "a closed dialog must stay hidden");

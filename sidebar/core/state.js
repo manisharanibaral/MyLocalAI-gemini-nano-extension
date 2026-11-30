@@ -50,4 +50,9 @@ let idleUnloadTimer = null;     // fires unloadModel() after a quiet period
 let modelSwitcher = null;       // the prompt-bar model pill (features/model-switcher.js), set up once
 let nanoVariantSessions = []; // per-answer Nano sessions of the latest multi-answer reply
 let lastAutoScreenshotUrl = ""; // page last auto-captured, so the same page isn't re-added
-let attachedImageIsAuto = false; // true while the pending image is an automatic screenshot
+// Who put the pending images there, so automatic screenshots never replace the user's own:
+//   "none" (nothing pending) | "auto" (an automatic tab screenshot; a newer one may replace it)
+//   | "user" (picked, pasted, captured on request or trimmed by the user).
+// Changed only by setAttachedImages / removeAttachedImage / clearAttachedImage (attachments/images.js),
+// so it is "none" exactly when attachedImages is empty.
+let attachmentSource = "none";

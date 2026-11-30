@@ -62,13 +62,41 @@ function isWebsiteWorthCapturing(rawUrl) {
   return !isSearchOrHomePage(url);
 }
 
-async function attachTabScreenshot(tab) {
+// Takes a compressed picture of the tab; the caller decides whether it may still be attached.
+async function captureTabImage(tab) {
   // A just-cancelled page capture may still have the page scrolled and its glow on screen.
   await window.MyLocalAIFullPage.whenIdle();
-  const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 85 });
+  const raw = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 85 });
   const label = tab.title ? `Screenshot · ${tab.title}` : "Screenshot of this tab";
-  await attachImageDataUrl(dataUrl, MAX_SCREENSHOT_SIDE, label);
+  return { dataUrl: await compressImageDataUrl(raw, MAX_SCREENSHOT_SIDE), label };
 }
+
+// A screenshot the user asked for: it replaces whatever is pending.
+async function attachTabScreenshot(tab) {
+  const { dataUrl, label } = await captureTabImage(tab);
+  setAttachedImages([dataUrl], label);
+}
+
+// Whether an automatic screenshot may fill the prompt bar now. Checked before one is taken and
+// again before it is attached, because any of these can change during the awaits in between.
+function mayAttachAutoScreenshot() {
+  return getTabScreenshotMode() !== "manual" && canAttachImages()
+    && !imageViewer.open // replacing the image would close the preview the user is looking at
+    && !isCapturing() // a full-page capture scrolls the page itself and owns the prompt bar
+    && attachmentSource !== "user"; // never replace an image the user chose themselves
+}
+
+function hasAutoScreenshotPending() {
+  return attachmentSource === "auto";
+}
+
+function clearAutoScreenshot() {
+  if (hasAutoScreenshotPending()) clearAttachedImage();
+}
+
+// Bumped by every automatic screenshot that starts, so only the newest one may attach: an older
+// one finishing late (e.g. the previous tab's) must not replace it.
+let autoScreenshotRun = 0;
 
 // Puts a screenshot of the current tab in the prompt bar without being asked.
 //   trigger "open":       panel opened, backend (re)started or New chat (open + follow modes)
@@ -80,16 +108,12 @@ async function attachTabScreenshot(tab) {
 //                         works after the first prompt
 // Failures are silent: an automatic screenshot is a convenience, never an error.
 async function refreshAutoScreenshot(trigger) {
+  if (!mayAttachAutoScreenshot()) return;
   const mode = getTabScreenshotMode();
-  if (mode === "manual" || !canAttachImages()) return;
-  // A full-page capture scrolls the page itself and owns the prompt bar until it finishes.
-  if (isCapturing()) return;
-  // Replacing the image would close the preview the user is looking at.
-  if (imageViewer.open) return;
   if (trigger === "tab-change" && !followsTabChanges(mode)) return;
   if (trigger === "scroll" && !hasAutoScreenshotPending()) return;
-  // Never replace an image the user chose themselves.
-  if (attachedImages.length && !attachedImageIsAuto) return;
+  const run = ++autoScreenshotRun;
+  const stillWanted = () => run === autoScreenshotRun && mayAttachAutoScreenshot();
   if (!(await hasTabAccess())) {
     showScreenshotAccessCard();
     return;
@@ -99,21 +123,26 @@ async function refreshAutoScreenshot(trigger) {
   const tab = await getActiveTab().catch(() => null);
   // Opening/New chat always captures; tab events skip a page that was already captured
   // (e.g. a reload), which also respects the user removing that page's screenshot.
-  if (!tab?.url || (trigger === "tab-change" && tab.url === lastAutoScreenshotUrl)) return;
-  lastAutoScreenshotUrl = tab.url;
+  if (!stillWanted() || !tab?.url || (trigger === "tab-change" && tab.url === lastAutoScreenshotUrl)) return;
   if (mode === "open" && !isWebsiteWorthCapturing(tab.url)) {
+    lastAutoScreenshotUrl = tab.url;
     // Switched to a search/browser page before the first prompt: the previous page's
     // screenshot no longer matches what the user is looking at.
-    if (trigger === "tab-change" && attachedImageIsAuto) clearAttachedImage();
+    if (trigger === "tab-change") clearAutoScreenshot();
     return;
   }
   try {
-    await attachTabScreenshot(tab);
-    attachedImageIsAuto = true;
+    const { dataUrl, label } = await captureTabImage(tab);
+    if (!stillWanted()) {
+      logDebug("Automatic screenshot dropped: the prompt bar moved on while it was taken.");
+      return;
+    }
+    setAttachedImages([dataUrl], label, { source: "auto" });
+    lastAutoScreenshotUrl = tab.url;
   } catch (err) {
     // Protected page (New Tab, Web Store…): drop the previous page's screenshot so the
-    // prompt bar doesn't show a page the user has left.
-    if (attachedImageIsAuto) clearAttachedImage();
+    // prompt bar doesn't show a page the user has left. A superseded run leaves it alone.
+    if (stillWanted()) clearAutoScreenshot();
     logWarn("Auto screenshot skipped:", err.message || err);
   }
 }
@@ -122,10 +151,6 @@ async function refreshAutoScreenshot(trigger) {
 // first prompt is sent a tab switch still updates it; after that it stays put.
 function followsTabChanges(mode) {
   return mode === "follow" || (mode === "open" && chatHistory.length === 0);
-}
-
-function hasAutoScreenshotPending() {
-  return attachedImages.length > 0 && attachedImageIsAuto;
 }
 
 // captureVisibleTab is limited to ~2 calls per second, and one navigation fires several

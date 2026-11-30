@@ -139,8 +139,8 @@ async function captureAndStop(during) {
   assert.equal(run.cancel.signal.aborted, false, "stopping is not cancelling");
   assert.deepEqual(plain(sandbox.attached[0]), ["small:A", "small:B"]);
   assert.equal(sandbox.attached[1], "Stopped early: first 2 of 5 parts · Docs");
-  assert.match(sandbox.attached[2], /not captured/);
-  assert.deepEqual(plain(sandbox.attachedPage), { title: "Docs", parts: [1, 2], captured: 2, total: 5, stopped: true });
+  assert.match(sandbox.attached[2].note, /not captured/);
+  assert.deepEqual(plain(sandbox.attached[2].page), { title: "Docs", parts: [1, 2], captured: 2, total: 5, stopped: true });
 }
 
 // ===================== WIRING =====================
@@ -148,6 +148,6 @@ assert.match(sidebarHtml, /id="image-preview-card"[\s\S]*class="capture-dot"[\s\
 assert.match(sidebarJs, /btnStopCapture\.addEventListener\("click", stopPageCapture\)/);
 assert.match(sidebarCss, /\.capture-dot, #btn-stop-capture \{ display: none; \}/, "Stop shows only while capturing");
 assert.match(sidebarCss, /\.capturing #btn-stop-capture \{ display: block; \}/);
-assert.match(functionSource(sidebarJs, "attachTabScreenshot"), /await window\.MyLocalAIFullPage\.whenIdle\(\);[\s\S]*captureVisibleTab/,
+assert.match(functionSource(sidebarJs, "captureTabImage"), /await window\.MyLocalAIFullPage\.whenIdle\(\);[\s\S]*captureVisibleTab/,
   "a tab screenshot waits until a cancelled capture has removed its glow");
 assert.match(read("features/capture-indicator.js"), /"pointer-events:none"/, "the glow never blocks the page");

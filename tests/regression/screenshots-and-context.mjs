@@ -25,17 +25,17 @@ assert.match(functionBody(sidebarJs, "saveSettings"), /tabScreenshotMode/, "the 
   assert.match(functionBody(sidebarJs, "startNewChat"), /refreshAutoScreenshot\("open"\)/, "a new chat should show the current page");
 
   const auto = functionBody(sidebarJs, "refreshAutoScreenshot");
-  assert.match(auto, /mode === "manual"[\s\S]*canAttachImages\(\)/, "manual mode and non-vision models skip auto screenshots");
+  assert.match(functionBody(sidebarJs, "mayAttachAutoScreenshot"), /getTabScreenshotMode\(\) !== "manual" && canAttachImages\(\)/, "manual mode and non-vision models skip auto screenshots");
   assert.match(auto, /trigger === "tab-change" && !followsTabChanges\(mode\)\) return/, "tab changes go through followsTabChanges");
   assert.match(functionBody(sidebarJs, "followsTabChanges"), /mode === "follow" \|\| \(mode === "open" && chatHistory\.length === 0\)/,
     "open mode should follow tab switches until the first prompt is sent");
-  assert.match(auto, /isWebsiteWorthCapturing\(tab\.url\)\) \{[\s\S]*trigger === "tab-change" && attachedImageIsAuto\) clearAttachedImage\(\)/,
+  assert.match(auto, /isWebsiteWorthCapturing\(tab\.url\)\) \{[\s\S]*trigger === "tab-change"\) clearAutoScreenshot\(\)/,
     "switching to a search/browser page before the first prompt should drop the stale screenshot");
-  assert.match(auto, /attachedImages\.length && !attachedImageIsAuto\) return/, "an image the user chose must never be replaced");
+  // That an image the user chose is never replaced is shown by tests/panel/attachment-state.mjs.
   assert.match(auto, /hasTabAccess\(\)\)\) \{\s*showScreenshotAccessCard\(\)/, "missing access should offer the Allow card");
   assert.match(auto, /mode === "open" && !isWebsiteWorthCapturing\(tab\.url\)/, "open mode skips search and browser pages");
   assert.match(auto, /trigger === "tab-change" && tab\.url === lastAutoScreenshotUrl/, "a reload of the same page should not re-add it");
-  assert.match(auto, /catch \(err\) \{[\s\S]*if \(attachedImageIsAuto\) clearAttachedImage\(\)/, "a protected page should drop the stale screenshot");
+  assert.match(auto, /catch \(err\) \{[\s\S]*clearAutoScreenshot\(\)/, "a protected page should drop the stale screenshot");
 
   const watch = functionBody(sidebarJs, "watchTabsForScreenshots");
   assert.match(watch, /onActivated[\s\S]*windowId === panelWindowId/, "tab switches are followed only in the panel's window");
@@ -50,8 +50,8 @@ assert.match(functionBody(sidebarJs, "saveSettings"), /tabScreenshotMode/, "the 
   assert.match(functionBody(sidebarJs, "onTabScreenshotModeChange"), /saveSetting\("tabScreenshotMode", tabScreenshotSelect\.value\);[\s\S]*const granted = await requestTabAccess\(\);/,
     "choosing an automatic mode should ask for access");
   assert.match(sidebarHtml, /id="screenshot-access-card"[\s\S]*id="btn-allow-screenshots"[\s\S]*id="btn-dismiss-screenshot-access"/, "the access card needs Allow and dismiss");
-  assert.match(functionBody(sidebarJs, "clearAttachedImage"), /attachedImageIsAuto = false/, "clearing should reset the auto flag");
-  assert.match(functionBody(sidebarJs, "attachTabScreenshot"), /captureVisibleTab\(tab\.windowId/, "screenshots should capture the panel's window");
+  assert.match(functionBody(sidebarJs, "clearAttachedImage"), /attachmentSource = "none"/, "clearing should reset the source");
+  assert.match(functionBody(sidebarJs, "captureTabImage"), /captureVisibleTab\(tab\.windowId/, "screenshots should capture the panel's window");
   assert.match(functionBody(sidebarJs, "setAttachAvailable"), /attachWrap\.classList\.toggle\("hidden", !available\)/, "the + button hides without vision");
 }
 {
@@ -83,7 +83,6 @@ assert.match(functionBody(sidebarJs, "saveSettings"), /tabScreenshotMode/, "the 
 
   const auto = functionBody(sidebarJs, "refreshAutoScreenshot");
   assert.match(auto, /trigger === "scroll" && !hasAutoScreenshotPending\(\)\) return/, "scroll only refreshes a screenshot still in the prompt bar");
-  assert.match(functionBody(sidebarJs, "hasAutoScreenshotPending"), /attachedImages\.length > 0 && attachedImageIsAuto/, "a user's own image is never 'pending auto'");
   const onPage = functionBody(sidebarJs, "onPageMessage");
   assert.match(onPage, /if \(!isFromWatchedTab\(sender\)\) return;/, "only the active tab of this panel's window counts");
   assert.match(onPage, /PAGE_TEXT_SELECTED[\s\S]*onPageTextSelected\(message\.text\)/, "selections are handled");

@@ -44,7 +44,7 @@ async function onTabScreenshotModeChange() {
   saveSetting("tabScreenshotMode", tabScreenshotSelect.value);
   if (getTabScreenshotMode() === "manual") {
     hideScreenshotAccessCard();
-    if (attachedImageIsAuto) clearAttachedImage();
+    clearAutoScreenshot();
     return;
   }
   const granted = await requestTabAccess(); // first await: keeps the change event's gesture
@@ -168,8 +168,7 @@ async function attachFullPageScreenshot({ cancel, stop }) {
     stopped,
   };
   const { label, note } = describePageParts(page);
-  setAttachedImages(compressed, label, note);
-  attachedPage = page;
+  setAttachedImages(compressed, label, { note, page });
 }
 
 // The label is for the user; the note tells the model which parts of the page the images are.

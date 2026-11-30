@@ -113,6 +113,7 @@ await import("./panel/state-machines.mjs");
 await import("./panel/storage-full.mjs");
 await import("./panel/state-races.mjs");
 await import("./panel/debug-panel.mjs");
+await import("./panel/attachment-state.mjs");
 
 // ===================== NO ILLEGAL STATE CHANGES ANYWHERE =====================
 // Every panel booted above ran real flows; none may have tried a move the state diagrams forbid.

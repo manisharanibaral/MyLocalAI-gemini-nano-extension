@@ -39,12 +39,26 @@ async function attachImageDataUrl(dataUrl, maxSide, label = "Attached image") {
   setAttachedImages([compressed], label);
 }
 
+// Which pending images (attachmentSource) may replace which: an automatic screenshot never
+// replaces the user's own. Clearing (to "none") and the user trimming a set (to "user") are
+// always allowed, so only setAttachedImages checks this.
+const ATTACHMENT_TRANSITIONS = {
+  none: ["auto", "user"],
+  auto: ["auto", "user"],
+  user: ["user"],
+};
+
 // Replaces whatever is waiting in the prompt bar. dataUrls are already compressed JPEGs.
-function setAttachedImages(dataUrls, label, note = "") {
+// page: the full-page capture's parts (see describePageParts), kept in step with the images.
+function setAttachedImages(dataUrls, label, { source = "user", note = "", page = null } = {}) {
+  if (!ATTACHMENT_TRANSITIONS[attachmentSource].includes(source)) {
+    logDebug(`Pending "${attachmentSource}" images are not replaced by "${source}" ones.`);
+    return;
+  }
   attachedImages = dataUrls.map(url => url.split(",")[1]);
   attachedImagesNote = note;
-  attachedImageIsAuto = false; // automatic callers set it back to true after this
-  attachedPage = null; // the full-page capture sets it again after this
+  attachmentSource = source;
+  attachedPage = page;
   closeImageViewer(); // it was showing the replaced images
   showImagePreview(dataUrls, label);
   updateSendButton();
@@ -102,7 +116,7 @@ function removeAttachedImage(index) {
   // A new array: a message that is being sent may still hold the old one.
   attachedImages = attachedImages.filter((_, i) => i !== index);
   // The user picked this set, so an automatic screenshot must not replace it.
-  attachedImageIsAuto = false;
+  attachmentSource = "user";
   let label = "Attached image";
   if (attachedPage) {
     attachedPage = { ...attachedPage, parts: attachedPage.parts.filter((_, i) => i !== index) };
@@ -118,13 +132,13 @@ function clearAttachedImage() {
   attachedImages = [];
   attachedImagesNote = "";
   attachedPage = null;
+  attachmentSource = "none";
   closeImageViewer();
   imagePreviewCard.classList.remove("capturing");
   imagePreviewCard.classList.add("hidden");
   imagePreviewThumbs.replaceChildren();
   imagePreviewText.textContent = "Attached image";
   imagePreviewText.title = "";
-  attachedImageIsAuto = false;
   fileUpload.value = "";
   updateSendButton();
 }

@@ -417,8 +417,8 @@
         ? ` Gemini Nano${onDevice ? "" : " (not ready)"} + cloud ${cloud}`
         : " Gemini Nano · on-device",
       welcome: route.usesCloud
-        ? `Powered by Firebase AI Logic. Answers run on-device with Gemini Nano when possible; otherwise your messages go to Google's ${cloud}.`
-        : "Powered by Firebase AI Logic with Gemini Nano, on your device. Cloud fallback is off.",
+        ? `Powered by Firebase AI Logic. your messages go to Google's ${cloud}.`
+        : "Gemini Nano, on your device. Cloud currently fallback is off.",
       title: "MyLocalAI — Firebase Hybrid",
       // Lets the sidebar say "stays on your device" only when that is true.
       usesCloud: route.usesCloud,

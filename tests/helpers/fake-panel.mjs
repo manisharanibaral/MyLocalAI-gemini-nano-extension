@@ -108,7 +108,9 @@ export function illegalStateChanges() {
 }
 
 // storageQuotaChars: makes localStorage fill up (see fakeStorage).
+// globals.chrome is merged over the default chrome API, so a test adds only the parts it needs.
 export function bootPanel({ globals = {}, storage = {}, afterScripts = {}, storageQuotaChars = Infinity } = {}) {
+  const { chrome: extraChrome = {}, ...otherGlobals } = globals;
   const document = fakeDocument();
   const logs = { log: [], warn: [], error: [] };
   const windowListeners = {};
@@ -121,11 +123,12 @@ export function bootPanel({ globals = {}, storage = {}, afterScripts = {}, stora
     chrome: {
       runtime: { id: "test", sendMessage: (_message, reply) => reply({}), onMessage: { addListener() { } } },
       tts: { getVoices: (reply) => reply([]), stop() { } },
+      ...extraChrome,
     },
     DOMParser: class { parseFromString() { return { body: { childNodes: [] }, documentElement: new FakeElement() }; } },
     requestAnimationFrame: (frame) => setImmediate(frame),
     setTimeout, clearTimeout, AbortController, AbortSignal, TextDecoder, Blob, URL,
-    ...globals,
+    ...otherGlobals,
   });
   context.window = context;
   for (const path of scriptPaths.filter((p) => !p.startsWith("vendor/"))) {
