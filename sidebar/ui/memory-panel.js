@@ -126,9 +126,17 @@ function submitMemoryForm(event) {
 
 function confirmDeleteMemory(memory) {
   if (!confirm(`Delete the memory "${memory.title}"? This cannot be undone.`)) return;
-  deleteMemory(memory.id);
+  const result = deleteMemory(memory.id);
   if (memoryForm.dataset.editId === memory.id) closeMemoryForm();
   renderMemoryPanel();
+  // "not-found" means it is already gone (another window), which is what the user wanted.
+  if (!result.ok && result.error !== "not-found") showMemoryPanelError(`Could not delete "${memory.title}". ${memoryErrorText(result.error)}`);
+}
+
+// The limit note is the panel's status line; renderMemoryPanel resets it on the next render.
+function showMemoryPanelError(text) {
+  memoryLimitNote.textContent = text;
+  memoryLimitNote.classList.remove("hidden");
 }
 
 function memoryErrorText(error) {

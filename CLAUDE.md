@@ -90,3 +90,5 @@ To try changes: load the repo root (the Mixed edition) or a `dist/` folder via `
 Create new files to keep code organised and separated for maintaince and development.
 
 Detail the value proposition, and must demonstrate the use of Firebase AI Logic at runtime in your code — imported and actually called (a library import, an app/backend entry point, or a loaded agent/flow/MCP config), not just named in the README. 
+
+- alway prefer explicit state machine 

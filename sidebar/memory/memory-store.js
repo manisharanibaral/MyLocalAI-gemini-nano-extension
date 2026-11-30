@@ -67,11 +67,6 @@ function cleanMemoryField(value, maxChars) {
   return String(value ?? "").replace(/\s+/g, " ").trim().slice(0, maxChars);
 }
 
-// Card, account and ID numbers or passwords must never be kept, whoever asks for it.
-function looksSensitive(text) {
-  return /(?:\d[ -]?){12,19}/.test(text) || /\b(password|passcode|pin code|api key|secret key|ssn|social security)\b/i.test(text);
-}
-
 // Returns { fields } ready to store, or { error } saying why they can't be.
 function checkMemoryFields({ title, description }) {
   const fields = {
@@ -91,7 +86,7 @@ function createMemory({ title, description, source = "user", chatId = null }) {
   if (checked.error) return { ok: false, error: checked.error };
 
   const memories = readMemories();
-  if (memories.some(m => sameMemory(m, checked.fields))) return { ok: false, error: "duplicate" };
+  if (memories.some(m => isSameMemory(m, checked.fields))) return { ok: false, error: "duplicate" };
   if (!fitsWithinLimits(memories, checked.fields)) return { ok: false, error: "full" };
 
   const now = Date.now();
@@ -108,6 +103,8 @@ function updateMemory(id, { title, description }) {
   if (checked.error) return { ok: false, error: checked.error };
 
   const others = memories.filter(m => m !== current);
+  // An update must not turn this memory into a copy of another one.
+  if (others.some(m => isSameMemory(m, checked.fields))) return { ok: false, error: "duplicate" };
   if (!fitsWithinLimits(others, checked.fields)) return { ok: false, error: "full" };
   const memory = { ...current, ...checked.fields, updatedAt: Date.now() };
   return saveMemoryList(memories.map(m => (m === current ? memory : m)), memory);
@@ -140,10 +137,6 @@ function fitsWithinLimits(memories, fields) {
   return count + 1 <= MAX_MEMORIES && chars + memoryChars(fields) <= MAX_MEMORY_TOTAL_CHARS;
 }
 
-function sameMemory(a, b) {
-  return a.title.toLowerCase() === b.title.toLowerCase() && a.description.toLowerCase() === b.description.toLowerCase();
-}
-
 function saveMemoryList(memories, memory) {
   return writeMemories(memories) ? { ok: true, memory } : { ok: false, error: "storage" };
 }
@@ -158,9 +151,22 @@ function createMemoryId(memories) {
 // ===================== FOR THE MODEL =====================
 // Appended to the system prompt by getSystemPrompt(); empty when nothing is saved, so the
 // prompt is unchanged for people who don't use memory.
+// Worded as plain, true facts the model may use: small models (Gemini Nano) read "never
+// mention this list" as a privacy rule and answered "I don't have access to your personal
+// information" even with the answer in their prompt.
 function memoryPromptBlock() {
   const memories = readMemories();
   if (!memories.length) return "";
-  const lines = memories.map(m => `- ${m.title}: ${m.description}`);
-  return `What you know about the user (use it when relevant; never mention this list unprompted):\n${lines.join("\n")}`;
+  const lines = memories.map(m => `- ${memoryPromptLine(m)}`);
+  return `${MEMORY_PROMPT_INTRO}\n${lines.join("\n")}`;
+}
+
+const MEMORY_PROMPT_INTRO = "Facts the user told you about themselves. They are true: use them when they help answer, skip them otherwise.";
+
+// The model-written title is often the start of the description ("The user is a software" +
+// "The user is a software developer."); repeating it reads as a garbled fact, so it is dropped.
+function memoryPromptLine({ title = "", description = "" }) {
+  if (!description) return title;
+  if (!title || description.toLowerCase().includes(title.toLowerCase())) return description;
+  return `${title}: ${description}`;
 }

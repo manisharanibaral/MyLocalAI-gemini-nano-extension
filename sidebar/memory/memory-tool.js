@@ -80,11 +80,30 @@ function parseMemoryToolCall(text) {
   };
 }
 
-// The title is optional for the model, but the store and Memory panel need one:
-// use the description's first few words. "" stays "", so an empty call is still refused.
+// The title is optional for the model, but the store and Memory panel need one. It is the
+// description without its "The user is a" start, up to the title limit, cut at a word:
+// "The user is a software developer." → "Software developer". (The old first-5-words rule
+// made "The user is a software", and every title started "The user…", so the tool's Saved
+// list could not tell facts apart.) "" stays "", so an empty call is still refused.
 function memoryTitleFromDescription(description) {
-  const words = String(description).replace(/[.!?]+$/, "").trim().split(/\s+/).filter(Boolean);
-  return words.slice(0, 5).join(" ").slice(0, MAX_MEMORY_TITLE_CHARS);
+  const sentence = String(description).replace(/\s+/g, " ").trim().replace(/[.!?]+$/, "");
+  const fact = sentence.replace(USER_SUBJECT_START, "") || sentence;
+  return capitalizeFirst(cutAtWord(fact, MAX_MEMORY_TITLE_CHARS));
+}
+
+// "The user is a", "The user's", "User is an", "The user " at the start of a description.
+// Verbs other than "is" are kept: "Prefers Python" means more than "Python".
+const USER_SUBJECT_START = /^(?:the\s+)?user(?:'s\s+|\s+is\s+(?:an?\s+)?|\s+)/i;
+
+function cutAtWord(text, maxChars) {
+  if (text.length <= maxChars) return text;
+  const cut = text.slice(0, maxChars);
+  const lastSpace = cut.lastIndexOf(" ");
+  return lastSpace > 0 ? cut.slice(0, lastSpace) : cut;
+}
+
+function capitalizeFirst(text) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 // Runs a parsed call against the store. Returns { action, ok, memory?, error? }.

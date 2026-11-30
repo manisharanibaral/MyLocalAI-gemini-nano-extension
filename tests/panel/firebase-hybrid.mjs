@@ -63,6 +63,17 @@ const LONG_DOCUMENT = "The quarterly report covers revenue, hiring and risks. ".
     "an on-device answer's input count is an estimate, so the footer marks it with ≈");
 }
 
+// ===================== SAVED MEMORIES REACH BOTH SIDES =====================
+{
+  const { panel, calls } = await firebasePanel({ route: "prefer-device" });
+  panel.evaluate('createMemory({ title: "The user is a software", description: "The user is a software developer." })');
+  await panel.evaluate('sendMessage("whats my profession")');
+  const { params } = calls.streams.at(-1);
+  assert.match(params.onDeviceParams.createOptions.initialPrompts[0].content, /Facts the user told you[\s\S]*- The user is a software developer\./,
+    "on-device Gemini Nano is given the saved fact");
+  assert.match(params.inCloudParams.systemInstruction, /- The user is a software developer\./, "and so is the cloud model");
+}
+
 // ===================== ON-DEVICE ONLY: A LONG MESSAGE NEVER REACHES THE CLOUD =====================
 {
   const { panel, calls } = await firebasePanel({ route: "device" });

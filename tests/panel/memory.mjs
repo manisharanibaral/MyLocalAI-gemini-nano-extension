@@ -64,6 +64,48 @@ const fullMemories = (count) => JSON.stringify(Array.from({ length: count }, (_,
     "the total character limit is enforced too");
 }
 
+// ===================== SENSITIVE DATA: SECRETS BLOCKED, ORDINARY FACTS KEPT =====================
+{
+  const { panel } = await ollamaPanel();
+  const sensitive = (text) => panel.evaluate(`looksSensitive(${JSON.stringify(text)})`);
+  assert.equal(sensitive("My pin code is 110001"), false, "an Indian pin code is a postal code, not a secret");
+  assert.equal(sensitive("My number is +91 98765 43210"), false, "a phone number with a country code is allowed");
+  assert.equal(sensitive("Call me on +1 415 555 0132"), false);
+  assert.equal(sensitive("Born in 1990, two kids"), false, "short numbers are fine");
+  assert.equal(sensitive("Card 4111 1111 1111 1111"), true, "a card number (Luhn-valid) is blocked");
+  assert.equal(sensitive("Card 4111-1111-1111-1112"), true, "16+ digits is blocked even with a typo in the check digit");
+  assert.equal(sensitive("Amex 3782 822463 10005"), true, "15-digit cards are caught by the Luhn check");
+  assert.equal(sensitive("Aadhaar 2345 6789 0123"), true, "a 4-4-4 Aadhaar number is blocked");
+  assert.equal(sensitive("ID 2345 6789 0123"), true, "even without the word Aadhaar");
+  assert.equal(sensitive("SSN 123-45-6789"), true);
+  assert.equal(sensitive("ssn is on file"), true, "the word alone is blocked too");
+  assert.equal(sensitive("My ATM pin is 4321"), true, "a card PIN is still a secret");
+  assert.equal(sensitive("My OTP is 552211"), true);
+  assert.equal(sensitive("+1 2345 6789 0123 4567"), true, "a '+' run longer than any phone number is blocked");
+}
+
+// ===================== DUPLICATES: SAME FACT, DIFFERENT WORDS =====================
+{
+  const { panel } = await ollamaPanel();
+  assert.equal(call(panel, 'createMemory({ title: "Job", description: "The user is a software developer." })').ok, true);
+  assert.equal(call(panel, 'createMemory({ title: "Work", description: "User is a software developer" })').error, "duplicate",
+    "the same fact with other filler words and punctuation is a duplicate");
+  assert.equal(call(panel, 'createMemory({ title: "Job", description: "Is a senior software developer." })').ok, true,
+    "a fact with real new detail is not a duplicate");
+  assert.equal(call(panel, 'createMemory({ title: "Coffee", description: "Does not like coffee." })').ok, true);
+  assert.equal(call(panel, 'createMemory({ title: "Coffee", description: "Likes coffee." })').ok, true, "'not' keeps two facts apart");
+  assert.equal(call(panel, 'createMemory({ title: "Name", description: "Sam" })').ok, true);
+  assert.equal(call(panel, `createMemory({ title: "Dog's name", description: "Sam" })`).ok, true,
+    "a one-word description is compared with its title, so these are different facts");
+  assert.equal(call(panel, 'createMemory({ title: "name", description: "sam." })').error, "duplicate");
+
+  const tea = call(panel, 'createMemory({ title: "Tea", description: "Drinks green tea every morning." })').memory;
+  assert.equal(call(panel, `updateMemory("${tea.id}", { title: "Job", description: "The user is a software developer." })`).error, "duplicate",
+    "an update cannot turn a memory into a copy of another");
+  assert.equal(call(panel, `updateMemory("${tea.id}", { title: "Tea", description: "Drinks green tea every morning!" })`).ok, true,
+    "updating a memory to its own text is not a duplicate of itself");
+}
+
 // ===================== THE TOOL CALL: PARSING IS STRICT =====================
 {
   const { panel } = await ollamaPanel();
@@ -74,7 +116,17 @@ const fullMemories = (count) => JSON.stringify(Array.from({ length: count }, (_,
   assert.equal(parse('{"action":"drop_table"}').action, "none", "unknown actions are ignored");
   assert.equal(parse("{broken").action, "none");
   const noTitle = parse('{"action":"create","description":"Works as a night shift nurse."}');
-  assert.equal(noTitle.title, "Works as a night shift", "a missing title is made from the description's first words");
+  assert.equal(noTitle.title, "Works as a night shift nurse", "a missing title is made from the whole short description");
+  const titleOf = (description) => parse(JSON.stringify({ action: "create", description })).title;
+  assert.equal(titleOf("The user is a software developer."), "Software developer",
+    "the 'The user is a' start is dropped, so titles are not cut mid-fact like 'The user is a software'");
+  assert.equal(titleOf("The user's name is Sam."), "Name is Sam");
+  assert.equal(titleOf("The user prefers answers in Python."), "Prefers answers in Python", "verbs other than 'is' are kept");
+  assert.equal(titleOf("User"), "User", "a description that is only the subject keeps it");
+  const longTitle = titleOf("The user is a " + "very ".repeat(30) + "busy nurse.");
+  assert.ok(longTitle.length <= panel.evaluate("MAX_MEMORY_TITLE_CHARS"), "a long description is cut to the title limit");
+  assert.equal(longTitle.endsWith(" "), false, "and cut at a word");
+  assert.match(longTitle, /^Very( very)*$/, "never in the middle of a word");
   assert.equal(noTitle.id, "", "a missing id is read as empty");
   assert.equal(parse('{"action":"create","title":"  ","description":"Likes tea."}').title, "Likes tea",
     "a blank title is filled too");
@@ -122,8 +174,20 @@ const fullMemories = (count) => JSON.stringify(Array.from({ length: count }, (_,
   assert.equal(notes(panel)[0], "🧠 Remembered: Job", "the user sees what was learned");
 
   await panel.evaluate('sendMessage("thanks")');
-  assert.match(ollama.chatBodies.at(-1).messages[0].content, /What you know about the user[\s\S]*- Job: Works night shifts as a nurse\./,
+  assert.match(ollama.chatBodies.at(-1).messages[0].content, /Facts the user told you about themselves[\s\S]*- Job: Works night shifts as a nurse\./,
     "saved memories are in the next request's system prompt");
+}
+{
+  // How each fact is worded for the model. Nano refused "what's my profession" when the fact
+  // was "- The user is a software: The user is a software developer." under "never mention".
+  const { panel } = await ollamaPanel();
+  call(panel, 'createMemory({ title: "The user is a software", description: "The user is a software developer." })');
+  call(panel, 'createMemory({ title: "Name", description: "Sam" })');
+  const block = panel.evaluate("memoryPromptBlock()");
+  assert.match(block, /They are true: use them when they help/, "the model is told it may use the facts");
+  assert.equal(/never mention/i.test(block), false, "no wording that reads as a privacy rule");
+  assert.match(block, /^- The user is a software developer\.$/m, "a title that only repeats the description is dropped");
+  assert.match(block, /^- Name: Sam$/m, "a title that adds meaning is kept");
 }
 {
   // Deleting a chat forgets the memories learned in it, but keeps the user's own and other chats'.
@@ -321,6 +385,16 @@ const fullMemories = (count) => JSON.stringify(Array.from({ length: count }, (_,
   panel.evaluate("renderMemoryPanel()");
   panel.element("#memory-list").children[0].children[1].fire("click");
   assert.equal(stored(panel).length, 1, "cancelling the confirmation keeps the memory");
+}
+{
+  // Storage refuses the write: the card stays and the user is told, instead of a silent no-op.
+  const { panel } = await ollamaPanel({ storage: { memories: fullMemories(2) } });
+  panel.evaluate("renderMemoryPanel(); writeMemories = () => false;");
+  panel.element("#memory-list").children[0].children[1].fire("click");
+  assert.equal(stored(panel).length, 2, "nothing was deleted");
+  assert.equal(panel.element("#memory-list").children.length, 2, "so the card is still shown");
+  assert.equal(panel.element("#memory-limit-note").classList.contains("hidden"), false, "the failure is shown");
+  assert.match(panel.element("#memory-limit-note").textContent, /Could not delete "Fact 0"/);
 }
 {
   const { panel } = await ollamaPanel({ storage: { memories: fullMemories(80) } });

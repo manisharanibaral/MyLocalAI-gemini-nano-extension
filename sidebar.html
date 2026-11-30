@@ -459,8 +459,7 @@
   <script src="features/model-switcher.js"></script>
   <script src="features/capture-indicator.js"></script>
   <script src="features/full-page-capture.js"></script>
-  <!-- One shared global scope, so order matters: core first, main.js (which starts the panel) last. -->
-  <script src="sidebar/core/dom-refs.js"></script>
+  <script src="sidebar/core/dom-refs.js"></script> <!-- One shared global scope, so order matters: core first, main.js (which starts the panel) last. -->
   <script src="sidebar/core/config.js"></script>
   <script src="sidebar/core/log.js"></script>
   <script src="sidebar/core/state.js"></script>
@@ -477,6 +476,7 @@
   <script src="sidebar/backends/provider-hook.js"></script>
   <script src="sidebar/backends/structured-output.js"></script>
   <script src="sidebar/backends/lifecycle.js"></script>
+  <script src="sidebar/memory/memory-rules.js"></script>
   <script src="sidebar/memory/memory-store.js"></script>
   <script src="sidebar/memory/memory-tool.js"></script>
   <script src="sidebar/chat/compaction.js"></script>
