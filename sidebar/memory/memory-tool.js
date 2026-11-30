@@ -126,15 +126,16 @@ function applyMemoryToolCall(call, chatId = null) {
 //
 //   start ──► skipped                       (learning off, no model, or nothing about the user)
 //   start ──► asking ──► applying ──► done  (the model answered; its call ran against the store)
-//                │
-//                └──► failed                (the model call failed or timed out)
+//                │           │
+//                └───────────┴──► failed    (the model call failed or timed out, or an
+//                                            unexpected error stopped the check)
 //
 // Checks run in the background and may overlap, so each has its own record. lastMemoryCheck
 // is the newest one: the debug panel shows it, so "why wasn't it saved?" needs no console.
 const MEMORY_CHECK_TRANSITIONS = {
-  start: ["skipped", "asking"],
+  start: ["skipped", "asking", "failed"],
   asking: ["applying", "failed"],
-  applying: ["done"],
+  applying: ["done", "failed"],
   skipped: [],
   failed: [],
   done: [],
@@ -183,8 +184,21 @@ function noteInChat(chatId, text) {
 // ===================== AFTER EACH MESSAGE =====================
 // Only the text the user typed is used, never selected text, page text or screenshots: a web
 // page must not be able to plant memories about the user.
+// Never rejects: the caller does not await it, so an unexpected error must end the check as
+// "failed" (and say so in the chat) instead of leaving it stuck or as an unhandled rejection.
 async function learnFromMessage(userText, chatId) {
   const check = startMemoryCheck(chatId);
+  try {
+    await runMemoryCheck(check, userText, chatId);
+  } catch (err) {
+    logError("Memory check crashed:", err);
+    moveMemoryCheck(check, "failed", err?.message || "unexpected error");
+    noteInChat(chatId, memoryFailedMessage(err));
+  }
+}
+
+// The check's own stages. Model failures are handled here; anything else reaches learnFromMessage.
+async function runMemoryCheck(check, userText, chatId) {
   const skipReason = memoryCheckSkipReason(userText);
   if (skipReason) {
     moveMemoryCheck(check, "skipped", skipReason);

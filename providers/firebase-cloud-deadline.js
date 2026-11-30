@@ -65,28 +65,39 @@
     };
   }
 
-  // Rejects as soon as `signal` aborts. The SDK's on-device stream ignores the signal, and a
-  // silent cloud stream would otherwise keep `for await` waiting for ever.
-  function untilAborted(signal) {
-    return new Promise((_, reject) => {
-      if (signal.aborted) reject(signal.reason ?? abortError());
-      signal.addEventListener("abort", () => reject(signal.reason ?? abortError()), { once: true });
+  // Watches `signal` for one race: `promise` rejects as soon as the signal aborts. The SDK's
+  // on-device stream ignores the signal, and a silent cloud stream would otherwise keep
+  // `for await` waiting for ever. The listener is removed by dispose() when the race ends, so a
+  // long answer does not leave one listener per chunk on the signal.
+  function abortWatch(signal) {
+    let onAbort = () => { };
+    const promise = new Promise((_, reject) => {
+      onAbort = () => reject(signal.reason ?? abortError());
+      if (signal.aborted) onAbort();
+      else signal.addEventListener("abort", onAbort, { once: true });
     });
+    return { promise, dispose: () => signal.removeEventListener("abort", onAbort) };
   }
 
   function raceWithSignal(promise, signal) {
-    return signal ? Promise.race([promise, untilAborted(signal)]) : promise;
+    if (!signal) return promise;
+    const watch = abortWatch(signal);
+    return Promise.race([promise, watch.promise]).finally(watch.dispose);
   }
 
+  // One abort watch for the whole stream, not one per chunk.
   async function readStream(stream, signal, onChunk) {
     const iterator = stream[Symbol.asyncIterator]();
+    const watch = signal ? abortWatch(signal) : null;
     try {
       for (;;) {
-        const step = await raceWithSignal(iterator.next(), signal);
+        const next = iterator.next();
+        const step = watch ? await Promise.race([next, watch.promise]) : await next;
         if (step.done) return;
         onChunk(step.value);
       }
     } finally {
+      watch?.dispose();
       // Ask the stream to close; not awaited, since a stuck stream may never settle.
       Promise.resolve(iterator.return?.()).catch((e) => console.warn("[MyLocalAI] Closing the answer stream failed:", e?.message));
     }

@@ -6,5 +6,6 @@ import "./regression/screenshots-and-context.mjs";
 import "./regression/settings-and-switcher.mjs";
 import "./regression/security.mjs";
 import "./regression/firebase-model-cache.mjs";
+import "./regression/firebase-background-download.mjs";
 
 console.log("Regression checks passed");

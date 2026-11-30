@@ -19,8 +19,9 @@ const plain = (value) => JSON.parse(JSON.stringify(value));
 //   "request" — the request never returns (the SDK's own timeout is 3 minutes);
 //   "stream"  — the stream starts but no text ever arrives (the SDK has no timeout then).
 // The hung request ends only when the signal it was given aborts, like a real fetch.
-export function fakeFirebaseSdk({ jsonAnswer = '{"action":"none"}', remoteValues = {}, cloudFails = false, cloudHangs = "" } = {}) {
-  const calls = { aiOptions: null, apps: 0, models: [], streams: [], json: [], remoteConfigFetches: 0, liveWatchers: 0, liveStops: 0, hungAborts: 0 };
+// deviceDownloadFails: the on-device model download throws, as when the network drops mid-download.
+export function fakeFirebaseSdk({ jsonAnswer = '{"action":"none"}', remoteValues = {}, cloudFails = false, cloudHangs = "", deviceDownloadFails = false } = {}) {
+  const calls = { aiOptions: null, apps: 0, models: [], streams: [], json: [], remoteConfigFetches: 0, liveWatchers: 0, liveStops: 0, hungAborts: 0, downloadAttempts: 0 };
   const isCloudMode = (mode) => mode === InferenceMode.PREFER_IN_CLOUD || mode === InferenceMode.ONLY_IN_CLOUD;
 
   // Settles only when `signal` aborts (counted, so a test sees the hung request was cancelled).
@@ -69,7 +70,10 @@ export function fakeFirebaseSdk({ jsonAnswer = '{"action":"none"}', remoteValues
       calls.models.push(plain(params));
       const source = sourceFor(params.mode);
       return {
-        initializeDeviceModel: async () => { },
+        async initializeDeviceModel() {
+          calls.downloadAttempts += 1;
+          if (deviceDownloadFails) throw new Error("download blocked");
+        },
         async generateContentStream(request, options = {}) {
           calls.streams.push({ params: plain(params), request: plain(request) });
           if (cloudHangs === "request" && isCloudMode(params.mode)) await hangUntilAborted(options.signal);
@@ -97,10 +101,12 @@ export function fakeFirebaseSdk({ jsonAnswer = '{"action":"none"}', remoteValues
 
 // Everything the panel needs to boot as the firebase-hybrid edition with this fake SDK.
 // deviceStatus: what LanguageModel.availability() says about on-device Gemini Nano.
-export function firebasePanelOptions(sdk, storage = {}, { deviceStatus = "available" } = {}) {
+// userActivation: the page has a recent user gesture, which Chrome needs to start a download.
+export function firebasePanelOptions(sdk, storage = {}, { deviceStatus = "available", userActivation = false } = {}) {
   return {
     storage,
     globals: {
+      ...(userActivation ? { navigator: { userAgent: "Chrome/140", language: "en", userActivation: { isActive: true } } } : {}),
       MyLocalAIFirebase: sdk,
       MYLOCALAI_FIREBASE: { config: { apiKey: "test-key", projectId: "test-project", appId: "test-app" }, appCheckDebugToken: "" },
       LanguageModel: { availability: async () => deviceStatus, params: async () => ({ maxTopK: 8, maxTemperature: 2 }) },

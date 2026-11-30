@@ -285,6 +285,17 @@ const fullMemories = (count) => JSON.stringify(Array.from({ length: count }, (_,
   assert.ok(notes(panel).some((t) => /Couldn't check this message for memories \(boom\)/.test(t)), "the failure is shown");
 }
 {
+  // An unexpected error after the model answered (not a model failure) must not leave the check
+  // stuck in "applying": it ends in "failed", is logged, and learnFromMessage still resolves.
+  const { panel } = await ollamaPanel({ memoryCall: { action: "create", title: "Job", description: "Is a doctor." } });
+  panel.evaluate('applyMemoryToolCall = () => { throw new Error("store broke"); }');
+  await panel.evaluate(`learnFromMessage("I am a doctor", currentSessionId)`);
+  assert.equal(panel.evaluate("describeMemoryCheck()"), "failed · store broke", "the check says what stopped it");
+  assert.ok(notes(panel).some((t) => /Couldn't check this message for memories \(store broke\)/.test(t)), "the failure is shown in the chat");
+  assert.ok(panel.logs.error.some((line) => line.includes("Memory check crashed")), "the crash is logged");
+  assert.equal(panel.logs.error.some((line) => line.includes("cannot go")), false, "the failure was a legal move from applying");
+}
+{
   // Seen with gemini-3.5-flash-lite: {"action":"create"} with no title or description.
   // The schema requires action + description, and a refused call is shown and logged, not silent.
   const { ollama, panel } = await ollamaPanel({ memoryCall: { action: "create" } });

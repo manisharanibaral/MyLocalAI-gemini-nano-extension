@@ -110,6 +110,7 @@ await import("./panel/selected-text.mjs");
 await import("./panel/firebase-hybrid.mjs");
 await import("./panel/firebase-shrink.mjs");
 await import("./panel/firebase-cloud-deadline.mjs");
+await import("./panel/firebase-fixes.mjs");
 await import("./panel/state-machines.mjs");
 await import("./panel/storage-full.mjs");
 await import("./panel/state-races.mjs");

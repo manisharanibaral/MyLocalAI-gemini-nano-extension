@@ -164,17 +164,13 @@
     deviceModel = await checkDeviceModel();
   }
 
-  // With cloud allowed, the first message (a user gesture) can start the download in the
-  // background; until it finishes, answers come from the cloud.
-  function startBackgroundDownload(settings) {
-    if (deviceModel.status !== "downloadable" || !navigator.userActivation?.isActive) return;
-    deviceModel.status = "downloading";
-    getModel(settings)
-      .then((model) => model.initializeDeviceModel())
-      .then(checkDeviceModel)
-      .then((status) => { deviceModel = status; })
-      .catch((e) => console.warn("[MyLocalAI] Background Gemini Nano download failed:", e.message));
-  }
+  // Stages live in providers/firebase-background-download.js; every run ends with a fresh check.
+  const backgroundDownload = window.MyLocalAIFirebaseBackgroundDownload.create({
+    canStart: () => deviceModel.status === "downloadable" && Boolean(navigator.userActivation?.isActive),
+    download: (settings) => getModel(settings).then((model) => model.initializeDeviceModel()),
+    onError: (e) => console.warn("[MyLocalAI] Background Gemini Nano download failed:", e.message),
+    onFinished: async () => { deviceModel = await checkDeviceModel(); },
+  });
 
   // ===================== MODEL =====================
   // Both sides get the same system prompt and sampling settings, in each side's own format.
@@ -236,9 +232,16 @@
     return run;
   }
 
+  // So a request that fails cannot show the previous answer's source or token counts.
+  function resetAnswerInfo() {
+    lastInferenceSource = ""; lastAnswerReason = "";
+    lastTokenUse = ""; lastTokenSummary = null;
+  }
+
   async function streamOnce({ history, images, signal, onText, settings }) {
+    resetAnswerInfo();
     throwIfAborted(signal);
-    startBackgroundDownload(settings);
+    backgroundDownload.start(settings);
     const { prompt, shrunk } = await promptForRequest({ history, settings, signal, onText });
     const routing = routeRequest(settings, prompt);
     const request = buildRequest(prompt, images);
@@ -420,7 +423,7 @@
     const cloud = CLOUD_MODELS[currentCloudModel()].id;
     const onDevice = deviceModel.status === "available";
     return {
-      badge: isCloudAllowed() ? "Firebase Hybrid" : "Firebase Hybrid",
+      badge: "Firebase Hybrid",
       hint: route.usesCloud
         ? `Nano${onDevice ? "" : " (not ready)"} + ${cloud}`
         : "Gemini Nano · on-device",

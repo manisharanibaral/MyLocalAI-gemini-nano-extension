@@ -22,13 +22,13 @@ const deadlineJs = read("providers/firebase-cloud-deadline.js");
 const deviceJs = read("providers/firebase-device.js");
 // firebase-backend.js uses the helpers that sidebar.html loads just before it.
 const loadProvider = (sandbox) => {
-  for (const helper of [promptJs, settingsJs, routingJs, shrinkJs, helpJs, deadlineJs, deviceJs, read("providers/firebase-model-cache.js")]) vm.runInNewContext(helper, sandbox);
+  for (const helper of [promptJs, settingsJs, routingJs, shrinkJs, helpJs, deadlineJs, deviceJs, read("providers/firebase-background-download.js"), read("providers/firebase-model-cache.js")]) vm.runInNewContext(helper, sandbox);
   vm.runInNewContext(backendJs, sandbox);
   return sandbox.window.MYLOCALAI_PROVIDERS.firebase;
 };
 
 // ===== New files exist; the extension root stays free of package.json =====
-for (const file of ["providers/firebase-backend.js", "providers/firebase-settings.js", "providers/firebase-routing.js", "providers/firebase-shrink.js", "providers/firebase-help.js", "providers/firebase-cloud-deadline.js", "providers/firebase-device.js", "providers/firebase-model-cache.js", "firebase-settings.example.js", "vendor/firebase-ai.js",
+for (const file of ["providers/firebase-backend.js", "providers/firebase-settings.js", "providers/firebase-routing.js", "providers/firebase-shrink.js", "providers/firebase-help.js", "providers/firebase-cloud-deadline.js", "providers/firebase-device.js", "providers/firebase-background-download.js", "providers/firebase-model-cache.js", "firebase-settings.example.js", "vendor/firebase-ai.js",
   "tools/firebase-bundle/package.json", "tools/firebase-bundle/entry.js", "docs/HACKATHON_RULES.md"]) {
   assert.ok(exists(file), `${file} should exist`);
 }
@@ -73,7 +73,7 @@ if (canZip) {
   console.warn("! zip/unzip not installed: the zip contents were not checked");
 }
 for (const file of ["providers/firebase-backend.js", "providers/firebase-prompt.js", "providers/firebase-settings.js",
-  "providers/firebase-routing.js", "providers/firebase-shrink.js", "providers/firebase-help.js", "providers/firebase-cloud-deadline.js", "providers/firebase-device.js", "providers/firebase-model-cache.js", "vendor/firebase-ai.js", "sidebar.html", ...sidebarPaths, "config.js", "manifest.json"]) {
+  "providers/firebase-routing.js", "providers/firebase-shrink.js", "providers/firebase-help.js", "providers/firebase-cloud-deadline.js", "providers/firebase-device.js", "providers/firebase-background-download.js", "providers/firebase-model-cache.js", "vendor/firebase-ai.js", "sidebar.html", ...sidebarPaths, "config.js", "manifest.json"]) {
   assert.ok(exists(`${dist}${file}`), `dist should ship ${file}`);
 }
 {
@@ -192,7 +192,7 @@ assert.ok(sidebarJs.indexOf("function streamOllama(") < sidebarJs.indexOf("funct
   const backendTag = sidebarHtml.indexOf('src="providers/firebase-backend.js"');
   const sidebarTag = sidebarHtml.indexOf('src="sidebar/');
   assert.ok(configTag < backendTag && backendTag < sidebarTag, "firebase-backend.js loads after config.js, before the sidebar scripts");
-  for (const helper of ["firebase-prompt", "firebase-settings", "firebase-routing", "firebase-cloud-deadline", "firebase-device", "firebase-model-cache"]) {
+  for (const helper of ["firebase-prompt", "firebase-settings", "firebase-routing", "firebase-cloud-deadline", "firebase-device", "firebase-background-download", "firebase-model-cache"]) {
     const tag = sidebarHtml.indexOf(`src="providers/${helper}.js"`);
     assert.ok(tag > configTag && tag < backendTag, `${helper}.js loads before firebase-backend.js, which reads it at load time`);
   }
@@ -496,5 +496,5 @@ console.log("Firebase shrink checks passed");
   await assert.rejects(reading, /gave up/, "a silent stream cannot hold the answer for ever");
 }
 console.log("Firebase cloud deadline checks passed");
-
+await import("./firebase/cloud-stream-watch.mjs");
 await import("./firebase/thinking-and-tokens.mjs"); // logs its own pass line
