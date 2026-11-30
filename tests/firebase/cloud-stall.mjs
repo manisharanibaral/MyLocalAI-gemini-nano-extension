@@ -126,4 +126,21 @@ assert.equal(routing.nanoAnsweredInstead(FALLBACK.none), false);
 const chip = routing.describeAnswerSource({ onDevice: false, cloudModelId: "gemini-4-hydrogen", reason: routing.REASONS.cloudStalled });
 assert.equal(chip.label, "☁️ Cloud · gemini-4-hydrogen · cut off", "the chip says the cloud answer is incomplete");
 assert.equal(chip.kind, "cloud", "and still says the text went to the cloud");
+
+// ===== The SDK's `response` promise never becomes an uncaught AbortError =====
+{
+  let uncaught = 0;
+  const count = () => { uncaught += 1; };
+  process.on("unhandledRejection", count);
+  const stopper = new AbortController();
+  // Like the real SDK: `response` reads a copy of the body and rejects with the abort reason.
+  const response = new Promise((_, reject) => stopper.signal.addEventListener("abort", () => reject(stopper.signal.reason)));
+  const stream = { [Symbol.asyncIterator]: () => ({ next: () => new Promise(() => { }) }) };
+  const reading = deadline.readAnswer({ stream, response }, stopper.signal, () => { });
+  stopper.abort(new DOMException("Generation stopped", "AbortError"));
+  await assert.rejects(reading, /Generation stopped/, "the stream still reports the stop");
+  await wait(20);
+  process.off("unhandledRejection", count);
+  assert.equal(uncaught, 0, "the SDK's response promise is handled, so no uncaught AbortError");
+}
 console.log("Firebase cloud stall checks passed");

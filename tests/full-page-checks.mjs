@@ -9,6 +9,7 @@ import { createBrowser, FakeElement, loadFunctions, PANEL_STATE_FUNCTIONS, panel
 import { functionSource, read, scriptPaths, sidebarHtml, sidebarJs, sidebarPaths } from "./helpers/sources.mjs";
 import "./full-page/stop-and-save.mjs";
 import "./full-page/review-images.mjs";
+import "./full-page/page-reader.mjs";
 
 // ===================== SCROLL PLAN =====================
 {

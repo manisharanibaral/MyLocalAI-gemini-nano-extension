@@ -79,6 +79,10 @@ const MAX_CONTEXT_CHARS = 8000;
 // Attached files (attachments/files.js). Their text goes through the same MAX_CONTEXT_CHARS cap;
 // these limits only keep a huge file from freezing the panel while it is read.
 const MAX_ATTACH_FILE_BYTES = 25 * 1024 * 1024;
+// "Add page text" (attachments/page-text.js): the most of a page put in the editor. The user
+// trims it there; MAX_CONTEXT_CHARS still caps what is sent. This only keeps a huge page
+// (a whole book, an endless feed) from freezing the dialog.
+const MAX_PAGE_TEXT_CHARS = 100000;
 const MAX_PDF_PAGES = 200;
 
 // "Answer length" setting. maxTokens is a hard stop where the backend has one (Ollama's

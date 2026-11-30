@@ -99,3 +99,22 @@
 }
 .btn-viewer:hover { border-color: var(--accent-from); }
 .btn-viewer:disabled { opacity: 0.4; cursor: default; }
+
+/* ---------- CONTEXT EDITOR (reuses the image viewer's full-panel dialog) ---------- */
+.context-editor-text {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  resize: none;
+  padding: 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-family: var(--font);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.context-editor-text:focus { outline: none; border-color: var(--accent-from); }
+.context-editor-count { flex: 1; font-size: 12px; color: var(--text-muted); }
+.context-editor-count.over-limit { color: #f59e0b; }

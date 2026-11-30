@@ -59,6 +59,7 @@ function setupEventListeners() {
     closeAttachMenu();
     fileUpload.click();
   });
+  btnAddPageText.addEventListener("click", addPageTextFromMenu);
   btnScreenshotTab.addEventListener("click", screenshotTabFromMenu);
   btnScreenshotPage.addEventListener("click", screenshotFullPageFromMenu);
   document.addEventListener("click", (e) => {
@@ -80,6 +81,7 @@ function setupEventListeners() {
   btnClearImage.addEventListener("click", clearAttachedImage);
   btnStopCapture.addEventListener("click", stopPageCapture);
   setupImageViewer();
+  setupContextEditor();
 
   userInput.addEventListener("paste", (e) => {
     if (!canAttachImages()) return;

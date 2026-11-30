@@ -47,6 +47,13 @@ class FakeElement {
   querySelectorAll() { return []; }
   contains() { return false; }
   focus() { }
+  // <dialog>: close() fires "close" like the browser, which is also how Escape reaches the panel.
+  showModal() { this.open = true; }
+  close() {
+    if (!this.open) return;
+    this.open = false;
+    this.fire("close");
+  }
 }
 
 function fakeDocument() {

@@ -151,6 +151,15 @@
     }
   }
 
+  // Reads an SDK streaming result. The SDK also returns `response`: a second promise that reads a
+  // copy of the same network body. When we abort (Stop, deadline, stall) it rejects too, and with
+  // nobody listening Chrome logged "Uncaught (in promise) AbortError". The same failure already
+  // reaches us through `stream`, so this copy only needs to be marked as handled.
+  function readAnswer(result, signal, onChunk) {
+    Promise.resolve(result.response).catch((err) => console.debug("[MyLocalAI] SDK summary promise ended with the stream:", err?.message));
+    return readStream(result.stream, signal, onChunk);
+  }
+
   /**
    * Runs one request with the deadline, and decides what happens when the cloud gives nothing.
    *   attempt(signal, noteText) → the request on the route's own mode
@@ -233,6 +242,7 @@
     watchesCloud,
     startFirstTextDeadline,
     readStream,
+    readAnswer,
     raceWithSignal,
     runWithCloudDeadline,
     cutOffNote,

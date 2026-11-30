@@ -47,7 +47,7 @@
   const { shrinkLastPage } = window.MyLocalAIFirebaseShrink;
   const { setupErrorTitle, setupHelpLines } = window.MyLocalAIFirebaseHelp;
   // In providers/firebase-cloud-deadline.js: a slow or silent cloud model can't hang the panel.
-  const { runWithCloudDeadline, readStream, raceWithSignal, cutOffNote } = window.MyLocalAIFirebaseCloudDeadline;
+  const { runWithCloudDeadline, readAnswer, raceWithSignal, cutOffNote } = window.MyLocalAIFirebaseCloudDeadline;
   const { TEXT_IO, VISION_IO, checkDeviceModel } = window.MyLocalAIFirebaseDevice;
   // In providers/firebase-model-cache.js: one reused model for chat answers, another for JSON calls.
   const { cachedModelFor, clearCachedModels } = window.MyLocalAIFirebaseModelCache;
@@ -270,7 +270,7 @@
     const model = await getModel(settings, modeKey);
     const result = await raceWithSignal(model.generateContentStream(request, { signal }), signal);
     const answer = { text: "", source: "", usage: null };
-    await readStream(result.stream, signal, (chunk) => {
+    await readAnswer(result, signal, (chunk) => {
       const text = chunk.text();
       answer.text += text;
       if (text) noteText(answer);
