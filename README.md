@@ -1,4 +1,4 @@
-# MyLocalAI
+# MyAI
 
 A private AI chat in your browser's side panel. The Nano, Ollama and Mixed editions run entirely on your own machine: no accounts, no API keys, and nothing is sent to the cloud. The **Firebase Hybrid** edition runs on-device by default too, and lets you *opt in* to a cloud Gemini fallback through Firebase AI Logic.
 
@@ -11,7 +11,7 @@ MyLocalAI comes in **four editions**. Pick the one that matches your browser and
 | **Mixed** | Gemini Nano, falls back to Ollama | Any Chromium browser | Optional | People who want it to work everywhere |
 | **Firebase Hybrid** | Gemini Nano on-device via [Firebase AI Logic](https://firebase.google.com/docs/ai-logic/hybrid/web/get-started), opt-in cloud Gemini fallback | Google Chrome 139+ (desktop) | A Firebase project | Private by default, still answering when on-device AI isn't available |
 
-All editions have the same features: streaming chat, saved chat history, saved system prompts, temperature/top-K settings, Markdown, code blocks with copy buttons, and image input when the model supports it. You can also right-click selected text on any page and choose **"Use selection as MyLocalAI context"**.
+All editions have the same features: streaming chat, saved chat history, saved system prompts, temperature/top-K settings, Markdown, code blocks with copy buttons, image input when the model supports it, and PDF, Markdown, text and SVG files. You can also right-click selected text on any page and choose **"Use selection as MyLocalAI context"**.
 
 > Firefox and Safari aren't supported: they don't have the Chrome side panel API.
 
@@ -204,7 +204,17 @@ This project was started and built during the submission period (first commit 20
 - **Chat:** type a message and press **Enter**. **Shift+Enter** adds a new line. Click ■ to stop a reply.
 - **Ask about a webpage:** with the panel open, just drag to select text on the page: the text is attached to your next question and, when screenshots are on, a screenshot of the page (with your selection) goes in the message box too. Without site access, select text, right-click, and choose **Use selection as MyLocalAI context**.
 - **Switch models:** the pill next to the send button names the model that is answering. Click it to switch without leaving the chat. Mixed and Ollama editions list your installed Ollama models (and Gemini Nano in Mixed); the Firebase Hybrid edition offers Gemini Nano on-device or one of the cloud models (marked ☁️, because picking one sends your messages to Google). Your chat stays; on a switch *to* Gemini Nano the chat's recent text is given back to it, and a note says if some of it didn't fit. The pill is hidden in the Nano edition, which has one model, and is locked while an answer is streaming.
-- **Images:** when the model supports images, a **+** button appears. It opens a menu to upload an image, take a screenshot of the current tab, or screenshot the whole page. You can also paste an image or drag one onto the input box.
+- **Files and images:** the **+** button opens a menu to upload a file, and (when the model supports images) take a screenshot of the current tab or the whole page. You can also drag a file onto the input box, or paste an image. What each file becomes:
+
+  | File | Sent to the model as | Works with |
+  |---|---|---|
+  | PNG, JPEG, WebP, GIF, BMP, AVIF | the image (shrunk to 800 px, JPEG) | models that read images (Gemini Nano multimodal, Ollama vision models, Firebase) |
+  | SVG | the image; with a text-only model, its SVG code | all models |
+  | PDF | its text, read **on your device** with pdf.js (up to 200 pages) | all models |
+  | HTML | its visible text (no scripts or styles) | all models |
+  | Markdown, TXT | the text as written | all models |
+
+  None of these models reads PDF or HTML files on-device, so MyLocalAI turns them into text first; nothing is uploaded to read them. File text uses the same box as selected text, and the same limit (the first 8,000 characters; the box says when a file was cut). A scanned PDF has no text: use **Screenshot this tab** on it instead.
 - **Screenshot whole page:** one tall picture of a long page would be shrunk until its text is unreadable, so MyLocalAI scrolls the page and attaches one image per screen, in order (up to 8; the label says when a longer page was cut off). While it runs, the page gets a glowing border with a *Capturing…* label (neither appears in the pictures). Stay on the tab until it finishes. **Stop & save** ends it early and keeps the images taken so far; the ✕ cancels and keeps nothing. Pinned headers appear only in the first image, and your scroll position is restored. Many images need more model memory: if Gemini Nano says the message is too long, shorten it or send fewer images; with Ollama, a small context window can make the model ignore some images, so raise its context length.
 - **Review attached images:** click a thumbnail above the message box to see it full size (◀ ▶ arrow keys move between images, Esc closes). Remove one with the ✕ on its thumbnail or **Remove** in the preview; the model is told which parts of the page are still attached.
 - **Tab screenshots:** by default, when you open MyLocalAI (or start a new chat) a screenshot of the website you're on appears in the message box, ready to send. Search result pages, the New Tab page and other browser pages are skipped; remove the screenshot with its ✕. While a screenshot is waiting in the message box, scrolling the page updates it once you stop scrolling. Change this in **Settings → Add a screenshot of the page**: *Every page* updates the screenshot as you switch tabs or open pages, *Only with +* turns automatic screenshots off. Screenshots need site access ("Read and change all your data on all websites"). The first time, an **Allow** card appears above the message box; the image never leaves your device.

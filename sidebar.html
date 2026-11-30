@@ -340,9 +340,7 @@
     </div>
 
     <!-- MESSAGES -->
-    <div id="messages" class="messages hidden">
-      <!-- messages will be injected here -->
-    </div>
+    <div id="messages" class="messages hidden"><!-- messages will be injected here --></div>
 
     <!-- INPUT BAR -->
     <div class="input-bar">
@@ -368,7 +366,6 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
         </button>
       </div>
-
       <!-- IMAGE PREVIEW CARD -->
       <div id="image-preview-card" class="context-card hidden">
         <!-- One thumbnail per attached image; sidebar/attachments/images.js fills it. -->
@@ -382,17 +379,18 @@
         </button>
       </div>
 
+      <p id="attach-note" class="context-note attach-note hidden" role="status"></p><!-- attachments/files.js -->
       <div class="input-wrap">
-        <!-- The plus button opens the attach menu (upload an image / screenshot the current tab). -->
+        <!-- The plus button opens the attach menu (upload a file / screenshot the current tab). -->
         <div id="attach-wrap" class="attach-wrap">
-          <button id="btn-attach" class="icon-btn icon-btn-input" title="Add image" aria-label="Add image"
+          <button id="btn-attach" class="icon-btn icon-btn-input" title="Add a file or screenshot" aria-label="Add a file or screenshot"
             aria-haspopup="menu" aria-expanded="false" aria-controls="attach-menu">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
           </button>
           <div id="attach-menu" class="attach-menu hidden" role="menu">
             <button id="btn-upload-img" class="attach-menu-item" role="menuitem">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
-              Upload image
+              Upload file
             </button>
             <button id="btn-screenshot-tab" class="attach-menu-item" role="menuitem">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="14" rx="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="18" x2="12" y2="21"></line></svg>
@@ -404,7 +402,7 @@
             </button>
           </div>
         </div>
-        <input type="file" id="file-upload" accept="image/*" hidden />
+        <input type="file" id="file-upload" accept="image/*" hidden /><!-- accept: ATTACH_FILE_ACCEPT -->
         <textarea id="user-input" class="user-input" rows="1" placeholder="Ask anything…" autocomplete="off"></textarea>
         <!-- MODEL SWITCHER: pill beside the send button showing the answering model; model-switcher.js builds the menu.
              Hidden by sidebar/ui/switch-model.js in editions with only one model to pick. -->
@@ -492,6 +490,8 @@
   <script src="sidebar/ui/debug-panel.js"></script>
   <script src="sidebar/attachments/images.js"></script>
   <script src="sidebar/attachments/image-viewer.js"></script>
+  <script src="sidebar/attachments/pdf-text.js"></script>
+  <script src="sidebar/attachments/files.js"></script>
   <script src="sidebar/attachments/tab-screenshots.js"></script>
   <script src="sidebar/attachments/screenshot-actions.js"></script>
   <script src="sidebar/events.js"></script>

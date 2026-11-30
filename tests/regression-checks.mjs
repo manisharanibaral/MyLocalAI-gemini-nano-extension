@@ -3,6 +3,7 @@
 import "./regression/core.mjs";
 import "./regression/responses.mjs";
 import "./regression/screenshots-and-context.mjs";
+import "./regression/file-attachments.mjs";
 import "./regression/settings-and-switcher.mjs";
 import "./regression/security.mjs";
 import "./regression/firebase-model-cache.mjs";

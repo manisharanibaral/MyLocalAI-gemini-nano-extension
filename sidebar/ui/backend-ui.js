@@ -40,7 +40,7 @@ function updateBackendUI() {
       ? "Gemini Nano · 100% on-device · images"
       : "Gemini Nano · 100% on-device";
     welcomeSub.textContent = "Powered by Gemini Nano — running entirely on your device. Private. Fast. Offline.";
-    setAttachAvailable(modelSupportsVision);
+    setAttachAvailable(true);
   } else if (activeBackend === "ollama") {
     const model = getOllamaModel();
     const statusText = isOllamaModelValid ? "" : " ⚠️ (not found in Ollama)";
@@ -58,14 +58,14 @@ function updateBackendUI() {
       welcomeSub.textContent = `Powered by Ollama (${model}) on ${ollamaHost()} — your messages go to that computer.`;
     }
 
-    setAttachAvailable(modelSupportsVision);
+    setAttachAvailable(true);
   } else if (isProviderActive()) {
     const text = externalProvider.describe();
     headerBadge.textContent = text.badge;
     headerBadge.style.color = "";
     backendHint.textContent = text.hint;
     welcomeSub.textContent = text.welcome;
-    setAttachAvailable(modelSupportsVision);
+    setAttachAvailable(true);
   } else {
     headerBadge.textContent = "Disconnected";
     headerBadge.style.color = "";

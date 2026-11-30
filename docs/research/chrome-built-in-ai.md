@@ -40,6 +40,11 @@ Japanese, German and French.
   if it still can't fit, `QuotaExceededError` (with `requested`, `contextWindow`).
 - Multimodal input: text, image (img/canvas/ImageBitmap/Blob…), audio (needs a GPU).
   Output is text only. Unsupported types throw `NotSupportedError`.
+- No document input (PDF, HTML, Office files). Checked 2026-11-30 against this note and the
+  Firebase hybrid note: no backend MyLocalAI uses reads a PDF on-device (Nano: text/image/audio;
+  Ollama: text + images on vision models; Firebase on-device: text + JPEG/PNG; only Firebase
+  *cloud* takes `application/pdf` inline data). So `sidebar/attachments/files.js` turns PDF
+  (pdf.js, `vendor/pdfjs/`), HTML and Markdown into text, and SVG into a JPEG.
 - Not available in Web Workers; cross-origin iframes need `allow="language-model"`.
 
 ## Hardware and storage

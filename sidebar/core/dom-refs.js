@@ -65,6 +65,7 @@ const btnAllowScreenshots = $("#btn-allow-screenshots");
 const btnDismissScreenshotAccess = $("#btn-dismiss-screenshot-access");
 const imagePreviewText = $(".img-preview-text");
 const fileUpload = $("#file-upload");
+const attachNoteEl = $("#attach-note");
 const imagePreviewCard = $("#image-preview-card");
 const imagePreviewThumbs = $("#image-preview-thumbs");
 const btnClearImage = $("#btn-clear-image");

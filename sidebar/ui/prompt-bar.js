@@ -11,6 +11,7 @@ function autoResizeInput() {
 function clearContext() {
   currentContextText = "";
   currentContextCut = null;
+  currentContextFile = "";
   contextNoteEl.classList.add("hidden");
   contextCard.classList.add("hidden");
 }
@@ -42,6 +43,16 @@ function contextPreview(text) {
 }
 
 function setContextFromSelection(text) {
+  setContextText(text, "");
+}
+
+// An attached file's text (attachments/files.js) uses the same card, cap and prompt block as a
+// selection; fileName labels it for the user and the model.
+function setContextFromFile(text, fileName) {
+  setContextText(text, fileName);
+}
+
+function setContextText(text, fileName) {
   const trimmed = (text || "").trim();
   if (!trimmed) {
     clearContext();
@@ -51,7 +62,9 @@ function setContextFromSelection(text) {
   const { text: capped, cut } = capSelectedText(trimmed);
   currentContextText = capped;
   currentContextCut = cut;
-  contextTextEl.textContent = contextPreview(capped);
+  currentContextFile = fileName;
+  const preview = contextPreview(capped);
+  contextTextEl.textContent = fileName ? `${fileName} · ${preview}` : preview;
   contextTextEl.title = capped; // hover shows all the text the model will get
   contextNoteEl.textContent = cut ? contextCutNote(cut) : "";
   contextNoteEl.classList.toggle("hidden", !cut);

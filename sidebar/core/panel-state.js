@@ -5,6 +5,7 @@
 // The panel does at most one long thing at a time:
 //
 //   idle ──► capturing ──► idle          (a "Screenshot whole page" run)
+//   idle ──► reading ──► idle            (an attached file's text is being read, e.g. a PDF)
 //   idle ──► generating ──► idle         (an answer streams, then is saved)
 //                │
 //                └──► stopping ──► idle  (Stop was pressed; the streams are ending)
@@ -13,8 +14,9 @@
 // abortController the answer's. This file only says which state the panel is in, and
 // refuses moves the diagram does not allow.
 const PANEL_TRANSITIONS = {
-  idle: ["capturing", "generating"],
+  idle: ["capturing", "reading", "generating"],
   capturing: ["idle"],
+  reading: ["idle"],
   generating: ["stopping", "idle"],
   stopping: ["idle"],
 };
@@ -37,6 +39,10 @@ function setPanelState(next) {
 // chat must wait.
 function isAnswering() {
   return panelState === "generating" || panelState === "stopping";
+}
+
+function isReadingFile() {
+  return panelState === "reading";
 }
 
 function isCapturing() {

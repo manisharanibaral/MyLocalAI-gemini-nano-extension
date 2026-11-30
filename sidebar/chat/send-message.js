@@ -28,11 +28,12 @@ async function sendMessage(text) {
   }
 }
 
-// Tells the model when the selection was cut, so it does not treat the start as the whole.
-function selectedContextBlock(text, cut) {
-  const label = cut
-    ? `Context (the first ${cut.kept} of ${cut.total} characters of the selected text):`
-    : "Context:";
+// Tells the model when the selection (or file) was cut, so it does not treat the start as the
+// whole, and which file the text came from, so "this file" or "the PDF" makes sense to it.
+function selectedContextBlock(text, cut, fileName = "") {
+  const source = fileName ? `the file "${fileName}"` : "the selected text";
+  let label = fileName ? `Context (from ${source}):` : "Context:";
+  if (cut) label = `Context (the first ${cut.kept} of ${cut.total} characters of ${source}):`;
   return `${label}\n"""\n${text}\n"""`;
 }
 
@@ -53,9 +54,10 @@ async function sendMessageNow(text) {
   const imagesToSend = attachedImages;
   const typedPrompt = text.trim() || (attachedImagesNote ? "Summarise this page." : "Describe this image.");
   const selectedText = currentContextText;
+  const contextFile = currentContextFile;
   const promptPreamble = [];
   if (selectedText) {
-    promptPreamble.push(selectedContextBlock(selectedText, currentContextCut));
+    promptPreamble.push(selectedContextBlock(selectedText, currentContextCut, contextFile));
     // Clear context UI after using it
     clearContext();
   }
@@ -77,6 +79,7 @@ async function sendMessageNow(text) {
   const userMessage = { role: "user", content: finalPrompt };
   if (imagesToSend.length) userMessage.images = imagesToSend;
   if (selectedText) userMessage.selectedText = selectedText;
+  if (contextFile) userMessage.contextFile = contextFile;
   appendUserMessage(userMessage);
   chatHistory.push(userMessage);
   // The reply belongs to this chat even if the user starts or opens another one meanwhile.

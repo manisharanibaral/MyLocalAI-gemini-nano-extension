@@ -134,7 +134,7 @@ assert.match(functionBody(sidebarJs, "saveSettings"), /tabScreenshotMode/, "the 
 assert.match(sidebarCss, /\.attach-menu\s*\{[^}]*bottom: calc\(100% \+ 8px\)/, "the attach menu should open above the input");
 {
   // The context card shows as much of the selection as the panel width allows.
-  const setCtx = functionBody(sidebarJs, "setContextFromSelection");
+  const setCtx = functionBody(sidebarJs, "setContextText");
   assert.equal(/words\.slice\(0, 3\)/.test(setCtx), false, "the selection preview must not be cut to three words");
   assert.match(setCtx, /capSelectedText\(trimmed\)[\s\S]*contextPreview\(capped\)[\s\S]*contextTextEl\.title = capped/,
     "the card previews, and hovers, exactly the text the model will get");

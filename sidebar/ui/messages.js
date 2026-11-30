@@ -45,7 +45,7 @@ function appendMessage(role, text, streaming = false, reasoning = "", images = [
 // asked about (if any) quoted above it, so the chat shows what the model was given.
 function appendUserMessage(message) {
   const bubble = appendMessage("user", userQuestionText(message), false, "", message.images || []);
-  if (message.selectedText) bubble.prepend(createSelectedTextQuote(message.selectedText));
+  if (message.selectedText) bubble.prepend(createSelectedTextQuote(message.selectedText, message.contextFile));
   return bubble;
 }
 
@@ -53,12 +53,13 @@ function appendUserMessage(message) {
 // textContent, never HTML, because the selection comes from a web page.
 const SELECTION_PREVIEW_CHARS = 240;
 
-function createSelectedTextQuote(text) {
+// fileName is set when the text came from an attached file (attachments/files.js).
+function createSelectedTextQuote(text, fileName = "") {
   const quote = document.createElement("div");
   quote.className = "msg-selection";
   const label = document.createElement("div");
   label.className = "msg-selection-label";
-  label.textContent = "Selected text";
+  label.textContent = fileName ? `File · ${fileName}` : "Selected text";
   const body = document.createElement("blockquote");
   body.className = "msg-selection-text";
   body.textContent = text;

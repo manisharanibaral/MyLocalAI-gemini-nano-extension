@@ -188,3 +188,6 @@
 .debug-row { display: flex; gap: 8px; min-width: 0; }
 .debug-label { flex: 0 0 52px; opacity: 0.7; }
 .debug-value { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+
+/* Why a file was refused, or that one is being read (sidebar/attachments/files.js). */
+.attach-note { margin: 0 0 6px; padding: 0 4px; }

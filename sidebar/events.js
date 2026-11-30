@@ -70,9 +70,10 @@ function setupEventListeners() {
     btnAttach.focus();
   });
 
+  fileUpload.accept = ATTACH_FILE_ACCEPT;
   fileUpload.addEventListener("change", (e) => {
     if (e.target.files && e.target.files[0]) {
-      processImage(e.target.files[0]);
+      attachFile(e.target.files[0]);
     }
   });
 
@@ -88,9 +89,9 @@ function setupEventListeners() {
     processImage(imageFile);
   });
 
-  // Drag & Drop on input bar
+  // Drag & Drop on input bar: any file attachFile() can read, so text files work without vision.
   inputBar.addEventListener("dragover", (e) => {
-    if (!canAttachImages()) return;
+    if (!activeBackend) return;
     e.preventDefault();
     inputBar.classList.add("drag-active");
   });
@@ -100,11 +101,10 @@ function setupEventListeners() {
   });
 
   inputBar.addEventListener("drop", (e) => {
-    if (!canAttachImages()) return;
+    if (!activeBackend) return;
     e.preventDefault();
     inputBar.classList.remove("drag-active");
-    const imageFile = getImageFileFromItems(e.dataTransfer?.items) || getImageFileFromFiles(e.dataTransfer?.files);
-    if (imageFile) processImage(imageFile);
+    attachFile(getFirstDroppedFile(e.dataTransfer));
   });
 
   btnStop.addEventListener("click", stopGeneration);

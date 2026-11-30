@@ -209,11 +209,3 @@ function getImageFileFromItems(items) {
   }
   return null;
 }
-
-function getImageFileFromFiles(files) {
-  if (!files) return null;
-  for (const file of files) {
-    if (file.type.startsWith("image/")) return file;
-  }
-  return null;
-}

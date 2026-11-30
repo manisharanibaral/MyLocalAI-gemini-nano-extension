@@ -3,12 +3,15 @@
 
 // ===================== ATTACH MENU & TAB SCREENSHOTS =====================
 // The + button only offers image options, so it is hidden when the model has no vision.
+// The + menu shows while a model is ready, since files work with every model; the screenshot
+// items, and any pending images, need a model that can see images.
 function setAttachAvailable(available) {
   attachWrap.classList.toggle("hidden", !available);
-  if (!available) {
-    closeAttachMenu();
-    clearAttachedImage();
-  }
+  const canSee = available && modelSupportsVision;
+  btnScreenshotTab.classList.toggle("hidden", !canSee);
+  btnScreenshotPage.classList.toggle("hidden", !canSee);
+  if (!available) closeAttachMenu();
+  if (!canSee) clearAttachedImage();
 }
 
 function toggleAttachMenu() {

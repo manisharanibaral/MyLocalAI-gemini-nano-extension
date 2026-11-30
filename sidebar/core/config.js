@@ -76,6 +76,11 @@ const MAX_SCREENSHOT_SIDE = 1280;
 // Gemini Nano's context window on the first message and force a new chat.
 const MAX_CONTEXT_CHARS = 8000;
 
+// Attached files (attachments/files.js). Their text goes through the same MAX_CONTEXT_CHARS cap;
+// these limits only keep a huge file from freezing the panel while it is read.
+const MAX_ATTACH_FILE_BYTES = 25 * 1024 * 1024;
+const MAX_PDF_PAGES = 200;
+
 // "Answer length" setting. maxTokens is a hard stop where the backend has one (Ollama's
 // num_predict, Firebase cloud's maxOutputTokens; null = the model's own limit). Chrome's
 // Prompt API has no such option, so the hint added to the system prompt is what keeps
