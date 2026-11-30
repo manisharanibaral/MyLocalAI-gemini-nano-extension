@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readdirSync } from "node:fs";
 import { read, scriptPaths, sidebarPaths, stylePaths } from "./helpers/sources.mjs";
-import { bootPanel, until } from "./helpers/fake-panel.mjs";
+import { bootPanel, illegalStateChanges, until } from "./helpers/fake-panel.mjs";
 
 const MAX_LINES = 500;
 const root = new URL("../", import.meta.url);
@@ -63,7 +63,7 @@ function ndjsonStream(frames) {
 
   panel.element("#user-input").value = "hi";
   panel.element("#btn-send").fire("click");
-  await until(() => panel.evaluate("!isGenerating && chatHistory.length === 2"), "the Ollama answer");
+  await until(() => panel.evaluate('panelState === "idle" && chatHistory.length === 2'), "the Ollama answer");
   const saved = JSON.parse(panel.evaluate('localStorage.getItem("chatSessions")'));
   assert.deepEqual(saved[0].history.map((m) => [m.role, m.content]), [["user", "hi"], ["assistant", "Hello there"]]);
 
@@ -108,5 +108,17 @@ await import("./panel/memory.mjs");
 await import("./panel/compaction.mjs");
 await import("./panel/selected-text.mjs");
 await import("./panel/firebase-hybrid.mjs");
+await import("./panel/state-machines.mjs");
+
+// ===================== NO ILLEGAL STATE CHANGES ANYWHERE =====================
+// Every panel booted above ran real flows; none may have tried a move the state diagrams forbid.
+assert.deepEqual(illegalStateChanges(), [], "the panel and backend state machines only made allowed moves");
+
+// ===================== NO RAW CONSOLE CALLS, NO SILENT CATCHES =====================
+for (const path of sidebarPaths.filter((p) => p !== "sidebar/core/log.js")) {
+  const source = read(path);
+  assert.doesNotMatch(source, /console\.(log|info|debug|warn|error)\(/, `${path}: log through logDebug / logWarn / logError`);
+  assert.doesNotMatch(source, /catch\s*(\([^)]*\))?\s*\{\s*\}/, `${path}: an empty catch hides errors; log why it is safe to ignore`);
+}
 
 console.log("Structure checks passed");

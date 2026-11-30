@@ -161,7 +161,8 @@ assert.match(functionBody(sidebarJs, "saveSettings"), /idleUnloadMinutes/, "idle
 assert.match(functionBody(sidebarJs, "loadSettings"), /idleUnloadMinutes/, "idle-unload choice should be restored");
 assert.match(functionBody(sidebarJs, "scheduleIdleUnload"), /delayMs\s*===\s*0/, "choosing Never should not schedule an unload");
 const unloadModel = functionBody(sidebarJs, "unloadModel");
-assert.match(unloadModel, /isGenerating[\s\S]*return/, "unloadModel must never run during generation");
+assert.match(unloadModel, /isAnswering\(\)[\s\S]*return/, "unloadModel must never run during generation");
+assert.match(unloadModel, /backendState !== "ready"[\s\S]*markModelUnloaded\(\)/, "only a ready model is unloaded, through the backend state machine");
 assert.match(unloadModel, /destroySession\(\)/, "unloadModel should destroy the Nano session");
 assert.match(unloadModel, /unloadOllamaModel\(\)/, "unloadModel should evict the Ollama model");
 assert.match(
@@ -180,9 +181,9 @@ assert.match(
   "sendMessage should reload an unloaded model before prompting"
 );
 assert.match(
-  initNanoSession,
-  /isModelUnloaded\s*=\s*false/,
-  "creating a Nano session should clear the unloaded flag (avoids double init)"
+  functionBody(sidebarJs, "ensureModelLoaded"),
+  /if \(!isModelUnloaded\(\)\) return;[\s\S]*markModelReloaded\(\)/,
+  "reloading a model marks it ready again (avoids double init)"
 );
 assert.match(
   functionBody(sidebarJs, "sendMessage").slice(-400),
@@ -214,7 +215,7 @@ assert.match(functionBody(sidebarJs, "resetNanoChat"), /!nanoBaseSession \|\| na
 // nothing would restart the idle timer, so the model would stay loaded forever.
 assert.match(
   functionBody(sidebarJs, "resetNanoChat"),
-  /if \(isModelUnloaded\) return;[\s\S]*initNanoSession\(\)/,
+  /if \(isModelUnloaded\(\)\) return;[\s\S]*initNanoSession\(\)/,
   "resetNanoChat must leave an idle-unloaded model unloaded (the next send reloads it)"
 );
 // Every early return from sendMessageNow() runs inside sendMessage's finally, which restarts the idle timer.
@@ -242,7 +243,7 @@ assert.match(functionBody(sidebarJs, "applyNanoParamLimits"), /const limits = aw
   "params() can resolve to null; it must not be destructured directly");
 assert.match(currentInitNano, /applyNanoParamLimits\(lm\)/, "initNanoSession should apply the device's param limits");
 assert.match(functionBody(sidebarJs, "describeNanoPromptError"), /QuotaExceededError/, "an over-long prompt should get a readable error");
-assert.match(functionBody(sidebarJs, "recoverIfNanoModelRemoved"), /isModelUnloaded\s*=\s*true/, "a purged model should be re-initialised on the next send");
+assert.match(functionBody(sidebarJs, "recoverIfNanoModelRemoved"), /markModelUnloaded\(\)/, "a purged model should be re-initialised on the next send");
 // Per-answer errors are rendered by showResponseError (one reply can hold several answers).
 const showResponseError = functionBody(sidebarJs, "showResponseError");
 assert.match(showResponseError, /recoverIfNanoModelRemoved\(\)/, "failed Nano prompts should check whether Chrome removed the model");

@@ -11,7 +11,7 @@ const savedTexts = (chat) => chat.history.map((m) => `${m.role}: ${m.content}`);
 
 async function send(panel, text) {
   await panel.evaluate(`sendMessage(${JSON.stringify(text)})`);
-  await until(() => !panel.evaluate("isGenerating"), "the reply to finish");
+  await until(() => panel.evaluate("panelState") === "idle", "the reply to finish");
 }
 
 // ===================== "APPLY & RESTART" KEEPS THE OLD CHAT =====================

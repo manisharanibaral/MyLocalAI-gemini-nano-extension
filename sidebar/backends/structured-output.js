@@ -21,7 +21,7 @@ async function askActiveBackendForJson(prompt, schema, { timeoutMs = STRUCTURED_
 // responseConstraint makes Nano produce JSON that matches the schema (Chrome 137+); older
 // builds reject the option, and then the prompt's own instructions have to do.
 async function askNanoForJson(prompt, schema, signal) {
-  if (isModelUnloaded || typeof nanoBaseSession?.clone !== "function") throw new Error("Nano is not loaded");
+  if (isModelUnloaded() || typeof nanoBaseSession?.clone !== "function") throw new Error("Nano is not loaded");
   const toolSession = await nanoBaseSession.clone();
   try {
     try {
@@ -31,7 +31,7 @@ async function askNanoForJson(prompt, schema, signal) {
       return await toolSession.prompt(prompt, { signal });
     }
   } finally {
-    try { toolSession.destroy(); } catch (_) { }
+    destroyNanoSessionSafely(toolSession);
   }
 }
 

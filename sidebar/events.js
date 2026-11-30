@@ -34,7 +34,9 @@ function setupEventListeners() {
         btn.textContent = "Copy";
         btn.classList.remove("copied");
       }, 1500);
-    } catch (_) { /* clipboard unavailable */ }
+    } catch (err) {
+      logWarn("Could not copy the code block:", err);
+    }
   });
 
   btnSend.addEventListener("click", () => sendMessage(userInput.value));
@@ -42,7 +44,7 @@ function setupEventListeners() {
   userInput.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      if (!btnSend.disabled && !isGenerating) sendMessage(userInput.value);
+      if (!btnSend.disabled && !isAnswering()) sendMessage(userInput.value);
     }
   });
 
@@ -138,35 +140,15 @@ function setupEventListeners() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: model })
       });
-      let isVision = false;
-      let isThinking = false;
-      let showOk = false;
-
-      if (showResp.ok) {
-        showOk = true;
-        const showData = await showResp.json();
-        const caps = showData.capabilities || [];
-        const families = showData.details?.families || [];
-        isVision = caps.includes("vision") ||
-          families.some(f => f.toLowerCase().includes('clip') || f.toLowerCase().includes('vision'));
-        isThinking = caps.includes("thinking");
+      const showOk = showResp.ok;
+      // A cloud model may not be pulled yet (Ollama pulls it on first use), so its name decides.
+      if (!showOk && !isOllamaCloudModel(model)) {
+        modelStatusSpan.textContent = " ✗ Not found";
+        modelStatusSpan.style.color = "#F87171";
+        return;
       }
-
-      // If /api/show failed, use name-based heuristics
-      // Cloud models may not be pulled yet but will auto-pull on use
-      if (!showOk) {
-        const isCloudModel = isOllamaCloudModel(model);
-        if (!isCloudModel) {
-          modelStatusSpan.textContent = " ✗ Not found";
-          modelStatusSpan.style.color = "#F87171";
-          return;
-        }
-        // Cloud model — use name heuristics
-        const lowerModel = model.toLowerCase();
-        isVision = lowerModel.includes('llava') || lowerModel.includes('vision') ||
-          lowerModel.includes('minicpm') || lowerModel.startsWith('gemma3') || lowerModel.startsWith('gemma4');
-        isThinking = lowerModel.includes('deepseek-r1') || lowerModel.includes('qwq') || lowerModel.startsWith('gemma4');
-      }
+      const { vision: isVision, thinking: isThinking } =
+        detectOllamaModelCaps(model, showOk ? await showResp.json() : null);
 
       const badges = [];
       if (isVision) badges.push("Vision");
@@ -205,7 +187,7 @@ function setupEventListeners() {
   tabScreenshotSelect.addEventListener("change", onTabScreenshotModeChange);
   btnAllowScreenshots.addEventListener("click", allowScreenshotsFromCard);
   btnDismissScreenshotAccess.addEventListener("click", dismissScreenshotAccessCard);
-  watchTabsForScreenshots().catch((err) => console.warn("[MyLocalAI] Tab watching unavailable:", err));
+  watchTabsForScreenshots().catch((err) => logWarn("Tab watching unavailable:", err));
 
   btnApply.addEventListener("click", () => {
     saveSettings();

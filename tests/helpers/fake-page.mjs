@@ -2,7 +2,7 @@
 // draws) in Node, plus a loader for single sidebar/ functions. Nothing here renders anything.
 import assert from "node:assert/strict";
 import vm from "node:vm";
-import { functionSource, read, sidebarJs } from "./sources.mjs";
+import { constSource, functionSource, read, sidebarJs } from "./sources.mjs";
 
 const captureScripts = ["features/capture-indicator.js", "features/full-page-capture.js"].map(read);
 // Timers this long are the glow's self-removal, which tests fire by hand.
@@ -11,10 +11,18 @@ const LONG_TIMER_MS = 1000;
 // Values built inside a vm belong to another realm; copy them before deepEqual.
 export const plain = (value) => JSON.parse(JSON.stringify(value));
 
-export function loadFunctions(names, stubs) {
+export function loadFunctions(names, stubs, { consts = [] } = {}) {
   const sandbox = vm.createContext({ console, ...stubs });
-  vm.runInContext(names.map((name) => functionSource(sidebarJs, name)).join("\n"), sandbox);
+  const code = [...consts.map((name) => constSource(sidebarJs, name)), ...names.map((name) => functionSource(sidebarJs, name))];
+  vm.runInContext(code.join("\n"), sandbox);
   return sandbox;
+}
+
+// The real panel state machine (core/panel-state.js) for a sandbox: spread into loadFunctions'
+// names, with panelStateStubs() in its stubs and { consts: ["PANEL_TRANSITIONS"] }.
+export const PANEL_STATE_FUNCTIONS = ["setPanelState", "isAnswering", "isCapturing"];
+export function panelStateStubs(panelState = "idle", errors = []) {
+  return { panelState, logError: (message) => errors.push(message) };
 }
 
 class FakeStyle {

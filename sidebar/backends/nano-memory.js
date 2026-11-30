@@ -23,7 +23,7 @@ async function restoreNanoContext(history, reserveTokens = 0) {
     updateTokenInfo();
     return { kept: keptTurns, total: turns.length };
   } catch (err) {
-    console.warn("[MyLocalAI] Could not give Nano the earlier messages:", err.message);
+    logWarn("Could not give Nano the earlier messages:", err.message);
     return { kept: 0, total: turns.length };
   }
 }

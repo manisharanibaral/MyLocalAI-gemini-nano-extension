@@ -93,7 +93,7 @@ async function learnFromMessage(userText, chatId) {
     const answer = await askActiveBackendForJson(buildMemoryToolPrompt(userText, readMemories()), MEMORY_TOOL_SCHEMA);
     call = parseMemoryToolCall(answer);
   } catch (err) {
-    console.warn("[MyLocalAI] Memory tool failed:", err.message);
+    logWarn("Memory tool failed:", err.message);
     return;
   }
   const result = applyMemoryToolCall(call, chatId);

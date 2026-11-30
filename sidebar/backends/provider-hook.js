@@ -25,20 +25,19 @@ async function initExternalProvider() {
   });
   modelSupportsVision = externalProvider.supportsImages();
   modelSupportsThinking = false;
-  isModelUnloaded = false;
 }
 
 // A provider setting that changes where answers run (e.g. Firebase's "Cloud & internet"
 // switch) takes effect at once. Unlike Apply & Restart, the open chat stays.
 async function reloadExternalProvider() {
-  if (isGenerating) stopGeneration();
+  if (isAnswering()) stopGeneration();
   try {
     await initExternalProvider();
-    activeBackend = externalProvider.id;
+    connectBackend(externalProvider.id);
     hideStatus();
   } catch (err) {
-    console.warn(`[MyLocalAI] ${externalProvider.id} could not restart:`, err.message);
-    activeBackend = null;
+    logWarn(`${externalProvider.id} could not restart:`, err.message);
+    disconnectBackend();
     showStatus("error", errorTitle(), getErrorMessage());
   }
   updateBackendUI();

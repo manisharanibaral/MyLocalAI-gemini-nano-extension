@@ -47,3 +47,12 @@ export function functionSource(source, name) {
   const braceStart = source.indexOf(") {", index) + 2;
   return source.slice(index, endOfBlock(source, braceStart, name));
 }
+
+// A top-level `const NAME = { … };` object literal as source, e.g. a state machine's transition
+// table, so a sandbox test uses the real table instead of a copy that could drift.
+export function constSource(source, name) {
+  const start = source.indexOf(`const ${name} = {`);
+  assert.ok(start >= 0, `${name} should exist`);
+  const braceStart = source.indexOf("{", start);
+  return `${source.slice(start, endOfBlock(source, braceStart, name))};`;
+}

@@ -98,7 +98,9 @@ function parseCompactionSummary(text) {
     try {
       const parsed = JSON.parse(match[0]);
       if (typeof parsed?.summary === "string") summary = parsed.summary;
-    } catch (_) { }
+    } catch (err) {
+      logDebug("The compaction reply was not valid JSON, so no summary was kept:", err);
+    }
   }
   return summary.trim().slice(0, CHAT_SUMMARY_MAX_CHARS);
 }
@@ -131,7 +133,7 @@ async function compactChatIfLarge(chat, signal) {
     const answer = await askActiveBackendForJson(prompt, CHAT_SUMMARY_SCHEMA, { timeoutMs: CHAT_COMPACT_TIMEOUT_MS, signal });
     newSummary = parseCompactionSummary(answer);
   } catch (err) {
-    console.warn("[MyLocalAI] Could not compact the chat:", err.message);
+    logWarn("Could not compact the chat:", err.message);
   }
   if (!newSummary) {
     reportCompactionFailure(chat, note, signal?.aborted);
@@ -163,7 +165,7 @@ async function giveNanoCompactedChat(history) {
     await resetNanoChat();
     showNanoMemoryNote(await restoreNanoContext(history));
   } catch (err) {
-    console.warn("[MyLocalAI] Could not give Nano the compacted chat:", err.message);
+    logWarn("Could not give Nano the compacted chat:", err.message);
   }
   updateTokenInfo();
 }

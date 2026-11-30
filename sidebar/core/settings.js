@@ -59,7 +59,7 @@ function loadSettings() {
     }
     renderSavedPrompts();
   } catch (e) {
-    console.warn("[MyLocalAI] Could not load settings", e);
+    logWarn("Could not load settings", e);
   }
 }
 
@@ -104,7 +104,7 @@ function saveSetting(key, value) {
   try {
     localStorage.setItem(key, value);
   } catch (e) {
-    console.warn(`[MyLocalAI] Could not save ${key}`, e);
+    logWarn(`Could not save ${key}`, e);
   }
 }
 
@@ -173,6 +173,6 @@ function saveSettings() {
     localStorage.setItem("tabScreenshotMode", tabScreenshotSelect.value);
     localStorage.setItem("answerLength", appliedAnswerLength);
   } catch (e) {
-    console.warn("[MyLocalAI] Could not save settings", e);
+    logWarn("Could not save settings", e);
   }
 }

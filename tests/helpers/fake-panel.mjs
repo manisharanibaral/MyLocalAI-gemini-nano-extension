@@ -79,12 +79,30 @@ function fakeStorage(initial = {}) {
 // Vendor libraries are left out: the panel falls back to plain text without them.
 // storage: localStorage items already saved before the panel opens (e.g. settings).
 // afterScripts: { path: code } run right after that script, e.g. to switch config.js's edition.
+// Every booted panel, so structure-checks.mjs can check all of them for state machine errors.
+const bootedPanels = [];
+
+// Console lines the panel wrote, by level. Errors are still printed, as a real console would.
+function recordingConsole(logs) {
+  const record = (level) => (...args) => logs[level].push(args.map(String).join(" "));
+  return {
+    log: record("log"), info: record("log"), warn: record("warn"),
+    error: (...args) => { record("error")(...args); console.error(...args); },
+  };
+}
+
+// The illegal moves any booted panel logged (core/panel-state.js, core/backend-state.js).
+export function illegalStateChanges() {
+  return bootedPanels.flatMap((panel) => panel.logs.error.filter((line) => line.includes("state cannot go")));
+}
+
 export function bootPanel({ globals = {}, storage = {}, afterScripts = {} } = {}) {
   const document = fakeDocument();
+  const logs = { log: [], warn: [], error: [] };
   const windowListeners = {};
   const context = vm.createContext({
     addEventListener: (type, handler) => (windowListeners[type] ||= []).push(handler),
-    console: { log() { }, info() { }, warn() { }, error: console.error },
+    console: recordingConsole(logs),
     document,
     localStorage: fakeStorage(storage),
     navigator: { userAgent: "Chrome/140", language: "en" },
@@ -102,13 +120,16 @@ export function bootPanel({ globals = {}, storage = {}, afterScripts = {} } = {}
     vm.runInContext(read(path), context, { filename: path });
     if (afterScripts[path]) vm.runInContext(afterScripts[path], context);
   }
-  return {
+  const panel = {
+    logs,
     element: (selector) => document.querySelector(selector),
     // Reads a top-level `let`/`const` of the panel scripts, which are not properties of the context.
     evaluate: (code) => vm.runInContext(code, context),
     // Delivers a window event, e.g. the "storage" event another window's panel causes.
     fireWindowEvent: (type, event) => (windowListeners[type] || []).forEach((handler) => handler(event)),
   };
+  bootedPanels.push(panel);
+  return panel;
 }
 
 export async function until(condition, what) {

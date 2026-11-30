@@ -49,14 +49,14 @@ async function init() {
   if (externalProvider) {
     try {
       await initExternalProvider();
-      activeBackend = externalProvider.id;
+      connectBackend(externalProvider.id);
       updateBackendUI();
       hideStatus();
       refreshAutoScreenshot("open");
       scheduleIdleUnload();
       return;
     } catch (providerErr) {
-      console.warn(`[MyLocalAI] ${externalProvider.id} not available:`, providerErr.message);
+      logWarn(`${externalProvider.id} not available:`, providerErr.message);
     }
   }
 
@@ -64,14 +64,14 @@ async function init() {
   if (nanoEnabled) {
     try {
       await initNanoSession();
-      activeBackend = "nano";
+      connectBackend("nano");
       updateBackendUI();
       hideStatus();
       refreshAutoScreenshot("open");
       scheduleIdleUnload();
       return;
     } catch (nanoErr) {
-      console.warn("[MyLocalAI] Gemini Nano not available:", nanoErr.message);
+      logWarn("Gemini Nano not available:", nanoErr.message);
       lastNanoError = nanoErr.message;
     }
   }
@@ -79,18 +79,18 @@ async function init() {
   if (ollamaEnabled) {
     try {
       await initOllamaSession();
-      activeBackend = "ollama";
+      connectBackend("ollama");
       updateBackendUI();
       hideStatus();
       refreshAutoScreenshot("open");
       scheduleIdleUnload();
       return;
     } catch (ollamaErr) {
-      console.warn("[MyLocalAI] Ollama not available:", ollamaErr.message);
+      logWarn("Ollama not available:", ollamaErr.message);
     }
   }
 
   // Nothing worked
-  activeBackend = null;
+  disconnectBackend();
   showStatus("error", errorTitle(), getErrorMessage());
 }

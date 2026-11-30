@@ -13,7 +13,7 @@ async function restartSession() {
   await destroySession();
   startNewChatRecord();
   clearChatView();
-  activeBackend = null;
+  disconnectBackend();
   clearAttachedImage();
   showStatus("loading", "Restarting…", "Reconnecting to AI backend");
   await init();
@@ -30,7 +30,7 @@ function scheduleIdleUnload() {
 }
 
 async function unloadModel() {
-  if (isGenerating || isModelUnloaded || !activeBackend) return;
+  if (isAnswering() || backendState !== "ready") return;
   if (activeBackend === "nano") {
     await destroySession();
   } else if (activeBackend === "ollama") {
@@ -38,10 +38,10 @@ async function unloadModel() {
   } else if (isProviderActive()) {
     externalProvider.unload?.();
   }
-  isModelUnloaded = true;
+  markModelUnloaded();
   // Chrome frees Nano's RAM only once no session is alive, and then waits its own idle delay
   // (about 1 minute in Chromium's on_device_model_idle_timeout) before the model process exits.
-  console.log("[MyLocalAI] Model released after idle period; Chrome frees the memory shortly after.");
+  logDebug("Model released after idle period; Chrome frees the memory shortly after.");
 }
 
 // Ollama keeps a model resident for its own keep_alive window; keep_alive: 0 evicts it now.
@@ -53,19 +53,19 @@ async function unloadOllamaModel() {
       body: JSON.stringify({ model: getOllamaModel(), keep_alive: 0 }),
     }, REQUEST_TIMEOUT_MS);
   } catch (err) {
-    console.warn("[MyLocalAI] Could not unload Ollama model:", err.message);
+    logWarn("Could not unload Ollama model:", err.message);
   }
 }
 
 // Ollama reloads its model on the next request by itself; only Nano needs a new session.
 async function ensureModelLoaded() {
   clearTimeout(idleUnloadTimer);
-  if (!isModelUnloaded) return;
+  if (!isModelUnloaded()) return;
   if (activeBackend === "nano") {
     showStatus("loading", "Reloading model…", "Loading Gemini Nano back into memory");
     await initNanoSession();
     showNanoMemoryNote(await restoreNanoContext(chatHistory));
     hideStatus();
   }
-  isModelUnloaded = false;
+  markModelReloaded();
 }

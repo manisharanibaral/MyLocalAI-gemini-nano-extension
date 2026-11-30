@@ -197,12 +197,12 @@ import { functionBody, read, scriptPaths, sidebarCss, sidebarHtml, sidebarJs, si
   assert.match(functionBody(sidebarJs, "updateBackendUI"), /refreshModelPill\(\)/, "the pill follows the active backend");
   assert.match(functionBody(sidebarJs, "setupEventListeners"), /setupModelSwitcher\(\)/, "the switcher is set up once with the other listeners");
   const sendMessageBody = functionBody(sidebarJs, "sendMessage");
-  assert.match(sendMessageBody, /isGenerating = true;/, "no switching while a message is being sent");
+  assert.match(sendMessageBody, /if \(panelState !== "idle"\) return;[\s\S]*setPanelState\("generating"\);/, "no switching while a message is being sent");
   assert.match(functionBody(sidebarJs, "sendMessageNow"), /modelSwitcher\?\.setDisabled\(true\)/, "no switching while an answer streams");
-  assert.match(sendMessageBody, /isGenerating = false;\s*modelSwitcher\?\.setDisabled\(false\)/, "switching is re-enabled afterwards");
+  assert.match(sendMessageBody, /setPanelState\("idle"\);\s*modelSwitcher\?\.setDisabled\(false\)/, "switching is re-enabled afterwards");
 
   const switchModel = functionBody(sidebarJs, "switchModel");
-  assert.match(switchModel, /if \(isGenerating\) throw/, "switchModel refuses mid-answer");
+  assert.match(switchModel, /if \(isAnswering\(\)\) throw/, "switchModel refuses mid-answer");
   assert.match(switchModel, /scheduleIdleUnload\(\)/, "the idle-unload timer is restarted after a switch");
   assert.equal(/chatHistory\s*=\s*\[\]/.test(switchModel), false, "switching models keeps the chat");
 

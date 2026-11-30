@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { SHARED_FILES } from "../scripts/build.mjs";
-import { createBrowser, FakeElement, loadFunctions, plain, scrollingRoot } from "./helpers/fake-page.mjs";
+import { createBrowser, FakeElement, loadFunctions, PANEL_STATE_FUNCTIONS, panelStateStubs, plain, scrollingRoot } from "./helpers/fake-page.mjs";
 import { functionSource, read, scriptPaths, sidebarHtml, sidebarJs, sidebarPaths } from "./helpers/sources.mjs";
 import "./full-page/stop-and-save.mjs";
 import "./full-page/review-images.mjs";
@@ -185,14 +185,20 @@ async function assertFailsAndRestores({ onCapture, signal, expected, message }) 
   // Storage full: images go before any chat is deleted, and the open chat keeps its own copy.
   let stored = "";
   const openMessage = { role: "user", content: "q", images: ["x".repeat(500)] };
-  const sandbox = loadFunctions(["saveAllSessions", "tryWriteSessions", "freeSessionStorage", "withoutImages"], {
+  const notes = [];
+  const sandbox = loadFunctions(["saveAllSessions", "tryWriteSessions", "freeSessionStorage", "withoutImages", "warnChatSaveProblem"], {
+    shownChatSaveWarnings: new Set(),
+    appendChatNote: (text) => notes.push(text),
+    logDebug() { }, logWarn() { },
     chatSessions: [
       { id: "new", history: [openMessage] },
       { id: "old", history: [{ role: "user", content: "p", images: ["y".repeat(500)] }, { role: "assistant", content: "keep" }] },
     ],
     localStorage: { setItem(_key, value) { if (value.length > 800) throw new Error("QuotaExceededError"); stored = value; } },
-  });
-  sandbox.saveAllSessions();
+  }, { consts: ["CHAT_SAVE_WARNINGS"] });
+  assert.equal(sandbox.saveAllSessions(), "images-dropped");
+  assert.equal(notes.length, 1, "the user is told old screenshots were removed");
+  assert.match(notes[0], /screenshots in older saved chats were removed/);
   const saved = JSON.parse(stored);
   assert.deepEqual(saved.map((s) => s.id), ["new", "old"], "no chat is deleted while dropping images is enough");
   assert.deepEqual([saved[1].history[0].content, saved[1].history[0].images], ["p", undefined], "the oldest chat loses its images first");
@@ -201,19 +207,35 @@ async function assertFailsAndRestores({ onCapture, signal, expected, message }) 
   assert.equal(openMessage.images.length, 1, "the open chat's message objects are not modified");
 
   sandbox.localStorage.setItem = (_key, value) => { if (value.length > 60) throw new Error("full"); stored = value; };
-  sandbox.saveAllSessions();
+  assert.equal(sandbox.saveAllSessions(), "chats-dropped");
   assert.deepEqual(JSON.parse(stored).map((s) => s.id), ["new"], "whole chats are dropped only as a last resort");
+  assert.match(notes.at(-1), /oldest saved chats were deleted/, "and the user is told");
+
+  // Nothing fits: the save fails, and the user is warned once, not after every reply.
+  sandbox.localStorage.setItem = () => { throw new Error("QuotaExceededError"); };
+  const noteCount = notes.length;
+  assert.equal(sandbox.saveAllSessions(), "failed");
+  assert.equal(sandbox.saveAllSessions(), "failed");
+  assert.equal(notes.length, noteCount + 1, "a failed save warns once per panel");
+  assert.match(notes.at(-1), /could not be saved/);
+
+  // A normal save adds no note.
+  sandbox.localStorage.setItem = (_key, value) => { stored = value; };
+  assert.equal(sandbox.saveAllSessions(), "saved");
+  assert.equal(notes.length, noteCount + 1);
 }
 {
   // Prompt bar state: several images, the send button, and cancelling a running capture.
   const preview = [];
-  const sandbox = loadFunctions(["setAttachedImages", "clearAttachedImage", "updateSendButton"], {
-    attachedImages: [], attachedImagesNote: "", attachedImageIsAuto: true, pageCapture: null, isGenerating: false,
+  const stateErrors = [];
+  const sandbox = loadFunctions(["setAttachedImages", "clearAttachedImage", "endPageCapture", "updateSendButton", ...PANEL_STATE_FUNCTIONS], {
+    ...panelStateStubs("idle", stateErrors),
+    attachedImages: [], attachedImagesNote: "", attachedImageIsAuto: true, pageCapture: null,
     userInput: { value: "" }, btnSend: { disabled: true }, fileUpload: { value: "x" },
     imagePreviewCard: { classList: { add() { }, remove() { } } }, imagePreviewThumbs: { replaceChildren() { } }, imagePreviewText: {},
     showImagePreview: (urls, label) => preview.push([urls.length, label]),
     closeImageViewer() { },
-  });
+  }, { consts: ["PANEL_TRANSITIONS"] });
   sandbox.setAttachedImages(["data:image/jpeg;base64,A", "data:image/jpeg;base64,B"], "Whole page", "note");
   assert.deepEqual([...sandbox.attachedImages], ["A", "B"]);
   assert.equal(sandbox.attachedImagesNote, "note");
@@ -222,6 +244,7 @@ async function assertFailsAndRestores({ onCapture, signal, expected, message }) 
   assert.deepEqual(preview, [[2, "Whole page"]]);
 
   const controller = new AbortController();
+  assert.equal(sandbox.setPanelState("capturing"), true);
   sandbox.pageCapture = { cancel: controller, stop: new AbortController() };
   sandbox.userInput.value = "typed";
   sandbox.updateSendButton();
@@ -229,9 +252,18 @@ async function assertFailsAndRestores({ onCapture, signal, expected, message }) 
   sandbox.clearAttachedImage();
   assert.equal(controller.signal.aborted, true, "removing the preview cancels the capture");
   assert.equal(sandbox.pageCapture, null);
+  assert.equal(sandbox.panelState, "idle", "cancelling a capture returns the panel to idle");
   assert.deepEqual([...sandbox.attachedImages], []);
   assert.equal(sandbox.attachedImagesNote, "");
   assert.equal(sandbox.btnSend.disabled, false, "typed text can be sent again");
+
+  // Clearing the prompt bar while an answer is sent must leave the answer's state alone.
+  assert.equal(sandbox.setPanelState("generating"), true);
+  sandbox.clearAttachedImage();
+  assert.equal(sandbox.panelState, "generating", "clearing images doesn't end an answer");
+  sandbox.updateSendButton();
+  assert.equal(sandbox.btnSend.disabled, true, "no sending while an answer streams");
+  assert.deepEqual(stateErrors, [], "no illegal state changes");
 }
 
 // ===================== WIRING =====================
@@ -243,10 +275,10 @@ assert.match(sidebarHtml, /id="image-preview-thumbs"/);
 assert.match(sidebarJs, /btnScreenshotPage\.addEventListener\("click", screenshotFullPageFromMenu\)/);
 assert.match(functionSource(sidebarJs, "screenshotFullPageFromMenu"), /\{\s*closeAttachMenu\(\);\s*const granted = await requestTabAccess\(\);/,
   "site access is requested while the click still counts as a user gesture");
-assert.match(functionSource(sidebarJs, "refreshAutoScreenshot"), /if \(pageCapture\) return;/, "auto screenshots stay out of a running capture");
-assert.match(functionSource(sidebarJs, "sendMessage"), /isGenerating \|\| pageCapture\) return;/, "Enter can't send half a capture");
+assert.match(functionSource(sidebarJs, "refreshAutoScreenshot"), /if \(isCapturing\(\)\) return;/, "auto screenshots stay out of a running capture");
+assert.match(functionSource(sidebarJs, "sendMessage"), /if \(panelState !== "idle"\) return;/, "Enter can't send half a capture");
 assert.match(functionSource(sidebarJs, "sendMessageNow"), /if \(attachedImagesNote\) promptPreamble\.push\(attachedImagesNote\);/, "the model is told the images are one page");
-assert.match(functionSource(sidebarJs, "processImage"), /if \(pageCapture\) clearAttachedImage\(\);/, "the user's own image cancels a capture");
+assert.match(functionSource(sidebarJs, "processImage"), /if \(isCapturing\(\)\) clearAttachedImage\(\);/, "the user's own image cancels a capture");
 assert.match(read(".githooks/pre-commit"), /node tests\/full-page-checks\.mjs/, "the pre-commit hook should run these checks");
 
 console.log("Full-page checks passed");

@@ -220,7 +220,7 @@ This project was started and built during the submission period (first commit 20
 - **Ollama / Mixed editions:** may only connect to `localhost:11434` (your own Ollama).
 - **Firebase Hybrid edition:** may only connect to `firebasevertexai.googleapis.com` (Firebase AI Logic), `firebaseremoteconfig.googleapis.com` and `firebaseinstallations.googleapis.com` (Remote Config, only on a cloud route; it sends no chat text); App Check tokens come from Google's App Check service. With the default **On-device only** route, nothing is sent: prompts are processed by Chrome on your device, and a message too long for Gemini Nano is not sent anywhere. If you pick a cloud route, chat text, selected page text and attached images are sent to Google's Gemini Developer API, and Google's terms for that API apply.
 - Opening the panel never contacts the internet: fonts, scripts and styles are all shipped inside the extension (the panel uses your system font).
-- Chat history and memories are stored in the extension's local storage on your computer. Selected page text is read only when you select it (with site access granted, while the panel is open) or use the right-click menu; it stays inside the extension.
+- Chat history and memories are stored in the side panel's `localStorage` on your computer (about 5 MB). If it fills up, old screenshots and then the oldest chats are removed, and the chat shows a note saying so. Selected page text is read only when you select it (with site access granted, while the panel is open) or use the right-click menu; it stays inside the extension.
 
 ---
 
@@ -233,6 +233,8 @@ The four editions share **one codebase**. The only differences between them are:
 | `config.js` | `backends`: which engines the sidebar may try (`["nano"]`, `["ollama"]`, `["nano", "ollama"]`, or `["firebase"]`) |
 | `manifest.json` | Name, description, `host_permissions` (Nano edition has none), `minimum_chrome_version` |
 
+Debug logging: the panel's console only shows warnings and errors. To see progress lines too, open DevTools on the side panel and run `localStorage.setItem("debugLogs", "1")`, then reopen the panel.
+
 Editions are defined in `EDITIONS` in [scripts/build.mjs](scripts/build.mjs). The root `manifest.json` and `config.js` are the Mixed edition, and the build derives the others from them. Make code changes in the root files, then rebuild. Don't edit the `dist/` folders directly (`dist/` is git-ignored).
 
 ```
@@ -242,7 +244,8 @@ Editions are defined in `EDITIONS` in [scripts/build.mjs](scripts/build.mjs). Th
 ├── page-watch.js              reports page scroll and text selection to the panel
 ├── firebase-settings.example.js  placeholder config → copy to firebase-settings.local.js (git-ignored)
 ├── sidebar/                   the side-panel app
-│   ├── core/                  DOM refs, edition config, shared state, settings, browser detection
+│   ├── core/                  DOM refs, edition config, shared state, the panel and backend state
+│   │                          machines, settings, logging, browser detection
 │   ├── backends/              Gemini Nano, Ollama, provider hook, load/unload
 │   ├── chat/                  sending, history, saved chats
 │   ├── ui/                    messages, rendering, status overlay, model switching

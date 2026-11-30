@@ -3,16 +3,18 @@
 
 // ===================== CHAT LOGIC =====================
 async function sendMessage(text) {
-  if ((!text.trim() && !attachedImages.length) || isGenerating || pageCapture) return;
+  if (!text.trim() && !attachedImages.length) return;
   if (!activeBackend) return;
+  // Busy answering or capturing: an expected case (e.g. a fast second Enter), so no error.
+  if (panelState !== "idle") return;
 
-  // Set before the first await: a second Enter while the model reloads or the prompt is
+  // Entered before the first await: a second Enter while the model reloads or the prompt is
   // measured must not send the same message again.
-  isGenerating = true;
+  setPanelState("generating");
   try {
     await sendMessageNow(text);
   } finally {
-    isGenerating = false;
+    setPanelState("idle");
     modelSwitcher?.setDisabled(false);
     abortController = null;
     btnStop.classList.add("hidden");
@@ -35,7 +37,7 @@ async function sendMessageNow(text) {
   try {
     await ensureModelLoaded();
   } catch (err) {
-    console.error("[MyLocalAI] Model reload failed:", err);
+    logError("Model reload failed:", err);
     hideStatus();
     welcomeScreen.classList.add("hidden");
     messagesEl.classList.remove("hidden");
@@ -108,7 +110,7 @@ async function sendMessageNow(text) {
     if (text.trim()) learnFromMessage(text.trim(), chat.id);
   } catch (err) {
     // Only reached if setting up the reply fails; per-answer errors are shown in their tab.
-    console.error("[MyLocalAI] Could not start the reply:", err);
+    logError("Could not start the reply:", err);
     appendMessage("ai", `⚠️ Error: ${err.message}`);
     saveConversation(chat.id, chat.history);
   }
@@ -139,18 +141,19 @@ async function makeRoomInNano(prompt, images) {
 // Images can't be measured as text, so prompts with images are left to Nano too.
 async function measureNanoPrompt(prompt, images) {
   if (activeBackend !== "nano" || images.length || !session) return null;
-  if (typeof session.measureContextUsage !== "function" && typeof session.countPromptTokens !== "function") return null;
+  if (!nanoMeasureFunction(session)) return null;
   try {
     const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error("TIMEOUT")), 2000));
     return await Promise.race([nanoMeasure(prompt), timeout]);
-  } catch (_) {
+  } catch (err) {
+    logDebug("Could not measure the prompt; Nano will decide if it fits:", err);
     return null;
   }
 }
 
 // What a new chat session has free: the window minus the system prompt in the base session.
 function nanoEmptySessionRoom() {
-  const systemTokens = nanoBaseSession?.contextUsage ?? nanoBaseSession?.tokensSoFar ?? 0;
+  const systemTokens = nanoUsageOf(nanoBaseSession);
   return Math.max(0, nanoWindow() - systemTokens);
 }
 
@@ -205,19 +208,21 @@ async function showResponseError(bubble, err) {
 
   let message;
   if (activeBackend === "nano") {
-    console.error("[MyLocalAI] Nano prompt error:", err);
+    logError("Nano prompt error:", err);
     const removed = await recoverIfNanoModelRemoved();
     message = removed
       ? "⚠️ Chrome removed the Gemini Nano model (usually to free disk space).\n\nSend your message again to download it again."
       : describeNanoPromptError(err);
   } else {
-    console.error("[MyLocalAI] Prompt error:", err);
+    logError("Prompt error:", err);
     message = `⚠️ Error: ${err?.message}`;
   }
   finalizeMessage(bubble, message);
   return { content: message, reasoning: "", failed: true };
 }
 
+// Stop moves the panel to "stopping"; sendMessage() returns it to idle once the streams end.
 function stopGeneration() {
+  if (panelState === "generating") setPanelState("stopping");
   if (abortController) abortController.abort();
 }

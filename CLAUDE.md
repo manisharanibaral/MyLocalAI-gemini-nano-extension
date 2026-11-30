@@ -77,7 +77,11 @@ To try changes: load the repo root (the Mixed edition) or a `dist/` folder via `
   - Nano uses Chrome's `LanguageModel` Prompt API (session object kept in `session`).
   - Ollama uses the REST API at `DEFAULT_OLLAMA_URL` with `fetchWithTimeout`; its default model (`DEFAULT_OLLAMA_MODEL`) and URL are defined once in `sidebar/core/config.js`.
 - Rendering: `vendor/marked.umd.js` parses Markdown and `vendor/purify.min.js` (DOMPurify) sanitizes it; route model output through `setSafeHtml`, never assign raw HTML.
-- State is persisted in extension storage per edition (chat sessions, saved prompts, settings), so installed editions don't share history.
+- State is persisted in the side panel's `localStorage` (chat sessions, saved prompts, settings, memories). Each edition is its own extension origin, so installed editions don't share history. It holds about 5 MB: when saving chats hits the quota, `saveAllSessions` drops old screenshots first, then old chats, and tells the user with a chat note (never silently).
+- Two explicit state machines own the panel's modes; change them only through their functions:
+  - `sidebar/core/panel-state.js`: `panelState` is `idle → capturing → idle` (whole-page screenshot) or `idle → generating → (stopping →) idle` (an answer). Use `setPanelState`, `isAnswering()`, `isCapturing()`; `pageCapture` / `abortController` only hold the AbortControllers.
+  - `sidebar/core/backend-state.js`: `backendState` is `none → ready ⇄ unloaded`, and back to `none`. `activeBackend` (which backend) is set only by `connectBackend(id)` / `disconnectBackend()`; idle unload and reload use `markModelUnloaded()` / `markModelReloaded()`.
+- Logging goes through `sidebar/core/log.js`: `logDebug` prints only when `localStorage.debugLogs === "1"`; `logWarn` / `logError` always print. Don't call `console.*` in `sidebar/`, and don't leave a `catch` empty: log why ignoring the error is safe.
 
 **Unused file:** `content.js` (answers `GET_SELECTED_TEXT`) is not referenced by `manifest.json` or `SHARED_FILES`, so it never ships; selection capture goes through the context menu in `background.js`. It is only read by `tests/regression-checks.mjs`.
 

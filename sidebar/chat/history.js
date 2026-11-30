@@ -36,7 +36,7 @@ function loadConversation(id) {
       .then(() => restoreNanoContext(chatHistory))
       .then(showNanoMemoryNote)
       .then(hideStatus)
-      .catch((err) => console.warn("[MyLocalAI] Could not reset Nano chat:", err.message));
+      .catch((err) => logWarn("Could not reset Nano chat:", err.message));
   }
 }
 
@@ -93,7 +93,7 @@ function renderHistoryList() {
     el.appendChild(delBtn);
 
     const openChat = () => {
-      if (isGenerating) return;
+      if (isAnswering()) return;
       loadConversation(s.id);
     };
     contentDiv.addEventListener("click", openChat);
@@ -105,7 +105,7 @@ function renderHistoryList() {
 
     delBtn.addEventListener("click", (e) => {
       e.stopPropagation();
-      if (isGenerating) return;
+      if (isAnswering()) return;
       if (!confirmDeleteChat(title, memoriesFromChat(s.id).length)) return;
       deleteConversation(s.id);
     });
@@ -137,7 +137,7 @@ function deleteConversation(id) {
 }
 
 async function startNewChat() {
-  if (isGenerating) stopGeneration();
+  if (isAnswering()) stopGeneration();
   startNewChatRecord();
   clearContext();
   clearAttachedImage();
@@ -148,7 +148,10 @@ async function startNewChat() {
       await resetNanoChat();
       hideStatus();
     }
-  } catch (_) { }
+  } catch (err) {
+    // The chat view is already empty; the next send reports a Nano problem if one remains.
+    logWarn("Could not reset Gemini Nano for the new chat:", err);
+  }
   updateTokenInfo();
   refreshAutoScreenshot("open"); // a new chat starts with the page you're on
 }

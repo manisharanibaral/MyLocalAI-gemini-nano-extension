@@ -11,7 +11,7 @@ const lastBody = (ollama) => ollama.chatBodies.at(-1);
 
 async function send(panel, text) {
   await panel.evaluate(`sendMessage(${JSON.stringify(text)})`);
-  await until(() => !panel.evaluate("isGenerating"), "the reply to finish");
+  await until(() => panel.evaluate("panelState") === "idle", "the reply to finish");
 }
 
 async function ollamaPanel(options = {}, storage = {}) {

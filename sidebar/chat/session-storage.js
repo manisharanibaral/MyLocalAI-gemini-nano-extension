@@ -1,4 +1,4 @@
-// Saved chats in localStorage.
+// Saved chats in localStorage (the panel's own, per edition; see saveAllSessions for limits).
 "use strict";
 
 // ===================== CONVERSATION STORAGE =====================
@@ -26,7 +26,7 @@ function loadSessions() {
       }
     }
   } catch (e) {
-    console.warn("[MyLocalAI] Could not load sessions", e);
+    logWarn("Could not load sessions", e);
   }
 }
 
@@ -37,7 +37,7 @@ function readStoredSessions() {
     const stored = JSON.parse(localStorage.getItem("chatSessions")) || [];
     return stored.map(s => ({ ...s, history: (s.history || []).map(upgradeLegacyImageMessage) }));
   } catch (e) {
-    console.warn("[MyLocalAI] Could not read saved chats", e);
+    logWarn("Could not read saved chats", e);
     return chatSessions; // unreadable storage must not wipe the list we have
   }
 }
@@ -66,36 +66,58 @@ function startNewChatRecord() {
   currentSessionId = createSessionId();
 }
 
+// Saved chats live in the panel's localStorage (about 5 MB per extension). Base64 screenshots
+// fill that fast, so a save can fail with QuotaExceededError. Then space is freed (see
+// freeSessionStorage) and the user is told what was given up, instead of losing it silently.
+// Returns "saved" | "images-dropped" | "chats-dropped" | "failed".
 function saveAllSessions() {
-  try {
-    localStorage.setItem("chatSessions", JSON.stringify(chatSessions));
-  } catch (e) {
-    // Quota errors should not break chat.
-    if (!freeSessionStorage()) console.warn("[MyLocalAI] Could not save sessions", e);
-  }
+  if (tryWriteSessions()) return "saved";
+  const outcome = freeSessionStorage();
+  warnChatSaveProblem(outcome);
+  return outcome;
 }
 
 function tryWriteSessions() {
   try {
     localStorage.setItem("chatSessions", JSON.stringify(chatSessions));
     return true;
-  } catch (_) {
+  } catch (err) {
+    // Expected when storage is full (QuotaExceededError); the caller frees space and retries.
+    logDebug(`Could not write saved chats (${err?.name || "error"}):`, err);
     return false;
   }
 }
 
 // Images are far larger than text, so they go first (oldest chat first): a few full-page
 // screenshots must not wipe the chat history. Whole chats are dropped only after that.
+// Returns what had to go for the save to fit: "images-dropped" | "chats-dropped" | "failed".
 function freeSessionStorage() {
   for (let i = chatSessions.length - 1; i >= 0; i -= 1) {
     chatSessions[i] = withoutImages(chatSessions[i]);
-    if (tryWriteSessions()) return true;
+    if (tryWriteSessions()) return "images-dropped";
   }
   while (chatSessions.length > 1) {
     chatSessions.pop();
-    if (tryWriteSessions()) return true;
+    if (tryWriteSessions()) return "chats-dropped";
   }
-  return false;
+  return "failed";
+}
+
+const CHAT_SAVE_WARNINGS = {
+  "images-dropped": "Storage is full, so screenshots in older saved chats were removed to save this chat. Their text is kept.",
+  "chats-dropped": "Storage is full, so the oldest saved chats were deleted to save this one.",
+  failed: "⚠️ This chat could not be saved: browser storage is full. Delete some chats in History to free space.",
+};
+// Each kind of warning is shown once per panel, so a full storage doesn't add a note per reply.
+const shownChatSaveWarnings = new Set();
+
+function warnChatSaveProblem(outcome) {
+  const text = CHAT_SAVE_WARNINGS[outcome];
+  if (!text) return;
+  logWarn(`Saving chats: ${outcome}`);
+  if (shownChatSaveWarnings.has(outcome)) return;
+  shownChatSaveWarnings.add(outcome);
+  appendChatNote(text);
 }
 
 // A copy, because the open chat shares its message objects and still needs its images.

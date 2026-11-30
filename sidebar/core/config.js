@@ -33,8 +33,11 @@ const OLLAMA_CONTEXT_TOKENS = 8192;
 const OLLAMA_REPLY_RESERVE_TOKENS = 2048;
 // A rough cost per image; vision models use about 256 (Gemma) to 576 (LLaVA) tokens each.
 const OLLAMA_TOKENS_PER_IMAGE = 600;
-// Characters per token, used to turn a token budget into characters. English averages about
-// 4; 3 stays on the safe side for code and other languages.
+// Characters per token, used to turn a token budget into characters for Ollama only (Nano is
+// measured with its own tokenizer, see nanoMeasure). Ollama has no endpoint that counts tokens
+// before a request, and the count it reports afterwards (prompt_eval_count) can leave out a
+// prefix it reused from its cache, so it is not a safe way to calibrate this. English averages about 4; 3 stays on the safe side for
+// code and other languages.
 const CHARS_PER_TOKEN = 3;
 
 // "Thinking" setting (Ollama models that can reason before answering). On by default, as

@@ -28,7 +28,7 @@ function withinOneSecond(promise, what) {
   panel.evaluate("stopGeneration()");
   await withinOneSecond(sending, "the stopped Ollama reply");
 
-  assert.equal(panel.evaluate("isGenerating"), false, "Stop ends the reply");
+  assert.equal(panel.evaluate("panelState"), "idle", "Stop ends the reply");
   const [chat] = savedChats(panel);
   assert.deepEqual(chat.history.map((m) => m.content), ["long question", "Half an answer"], "what was written before Stop is saved");
 }

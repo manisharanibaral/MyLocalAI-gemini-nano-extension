@@ -10,7 +10,6 @@ let nanoBaseSession = null;
 let nanoBaseSystemPrompt = ""; // the system prompt nanoBaseSession was created with
 let nanoContextTrimmed = false; // set when Nano dropped old turns to fit its context window
 let abortController = null;
-let isGenerating = false;
 let chatHistory = [];        // Messages for the current session
 let chatSessions = [];       // Array of all saved sessions
 let savedPromptList = [];    // Array of saved system prompts
@@ -20,12 +19,14 @@ let appliedSystemPrompt = "";
 // The "Answer length" in effect (a key of ANSWER_LENGTHS); like the prompt, it changes on Apply.
 let appliedAnswerLength = DEFAULT_ANSWER_LENGTH;
 let currentSessionId = Date.now().toString();
-let activeBackend = null;    // "nano" | "ollama" | externalProvider.id | null
+// "nano" | "ollama" | externalProvider.id | null. Changed only through connectBackend() /
+// disconnectBackend() (core/backend-state.js), which keep it in step with backendState.
+let activeBackend = null;
 let currentContextText = ""; // Context from selected text (at most MAX_CONTEXT_CHARS)
 let currentContextCut = null; // { kept, total } when the selection was longer than the cap
 let attachedImages = [];     // Base64 JPEGs waiting to be sent (several for a full-page screenshot)
 let attachedImagesNote = ""; // tells the model how the images relate; sent along with them
-// While a full-page screenshot is being taken: { cancel, stop } AbortControllers.
+// While a full-page screenshot is being taken (panelState "capturing"): { cancel, stop } AbortControllers.
 // cancel throws the pictures away; stop keeps the ones taken so far.
 let pageCapture = null;
 // Set while the pending images are parts of one page: { title, parts, captured, total, stopped }.
@@ -46,7 +47,6 @@ const pendingRenders = new WeakMap();
 const streamedText = new WeakMap();
 let listenersInitialized = false;
 let idleUnloadTimer = null;     // fires unloadModel() after a quiet period
-let isModelUnloaded = false;    // true while the model is released from memory
 let modelSwitcher = null;       // the prompt-bar model pill (features/model-switcher.js), set up once
 let nanoVariantSessions = []; // per-answer Nano sessions of the latest multi-answer reply
 let lastAutoScreenshotUrl = ""; // page last auto-captured, so the same page isn't re-added

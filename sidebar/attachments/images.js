@@ -5,12 +5,12 @@ function processImage(file) {
   if (!file || !file.type.startsWith("image/")) return;
   if (!canAttachImages()) return;
   // The user's own image wins over a page capture that is still running.
-  if (pageCapture) clearAttachedImage();
+  if (isCapturing()) clearAttachedImage();
 
   const reader = new FileReader();
   reader.onload = (e) => {
     attachImageDataUrl(e.target.result, MAX_UPLOAD_IMAGE_SIDE)
-      .catch((err) => console.warn("[MyLocalAI] Could not read image:", err));
+      .catch((err) => logWarn("Could not read image:", err));
   };
   reader.readAsDataURL(file);
 }
@@ -114,8 +114,7 @@ function removeAttachedImage(index) {
 
 // Also cancels a running page capture: its ✕, New chat and a model without vision all end here.
 function clearAttachedImage() {
-  pageCapture?.cancel.abort();
-  pageCapture = null;
+  endPageCapture();
   attachedImages = [];
   attachedImagesNote = "";
   attachedPage = null;
@@ -130,10 +129,19 @@ function clearAttachedImage() {
   updateSendButton();
 }
 
+// Cancels a running page capture and puts the panel back to idle. Safe to call in any state:
+// clearAttachedImage() also runs while an answer is being sent, and must not touch that.
+function endPageCapture() {
+  if (!isCapturing()) return;
+  pageCapture?.cancel.abort();
+  pageCapture = null;
+  setPanelState("idle");
+}
+
 // Nothing can be sent while an answer streams or a page capture is still adding images.
 function updateSendButton() {
   const empty = !userInput.value.trim() && !attachedImages.length;
-  btnSend.disabled = empty || isGenerating || Boolean(pageCapture);
+  btnSend.disabled = empty || panelState !== "idle";
 }
 
 function canAttachImages() {

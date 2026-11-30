@@ -67,7 +67,7 @@ async function loadModelOptions() {
 
 // Rejects with a readable message, which the menu shows; the previous model stays active.
 async function switchModel(id) {
-  if (isGenerating) throw new Error("Wait for the current answer to finish, then switch.");
+  if (isAnswering()) throw new Error("Wait for the current answer to finish, then switch.");
   clearTimeout(idleUnloadTimer);
   try {
     if (externalProvider) await switchProviderModel(id);
@@ -89,7 +89,7 @@ async function switchProviderModel(id) {
   externalProvider.selectModel(id);
   try {
     await initExternalProvider();
-    activeBackend = externalProvider.id;
+    connectBackend(externalProvider.id);
   } catch (err) {
     externalProvider.selectModel(previousId);
     throw err;
@@ -117,9 +117,9 @@ async function switchToOllamaModel(model) {
   if (activeBackend === "nano") {
     // initOllamaSession() cleared `session`, so destroy the old chat session by hand.
     destroyNanoSessions();
-    try { nanoChatSession?.destroy(); } catch (_) { }
+    destroyNanoSessionSafely(nanoChatSession);
   }
-  activeBackend = "ollama";
+  connectBackend("ollama");
   saveOllamaModelSetting();
 }
 
@@ -134,7 +134,7 @@ async function switchToNano() {
     modelSupportsThinking = previousThinking;
     throw err;
   }
-  activeBackend = "nano";
+  connectBackend("nano");
   // A new Nano session knows nothing of the chat so far; give it the chat's turns back.
   showNanoMemoryNote(await restoreNanoContext(chatHistory));
 }

@@ -15,7 +15,7 @@ function readMemories() {
     const stored = JSON.parse(localStorage.getItem(MEMORY_STORAGE_KEY));
     return Array.isArray(stored) ? stored.filter(isStoredMemory) : [];
   } catch (e) {
-    console.warn("[MyLocalAI] Could not read memories", e);
+    logWarn("Could not read memories", e);
     return [];
   }
 }
@@ -30,7 +30,7 @@ function writeMemories(memories) {
     localStorage.setItem(MEMORY_STORAGE_KEY, JSON.stringify(memories));
     return true;
   } catch (e) {
-    console.warn("[MyLocalAI] Could not save memories", e);
+    logWarn("Could not save memories", e);
     return false;
   }
 }

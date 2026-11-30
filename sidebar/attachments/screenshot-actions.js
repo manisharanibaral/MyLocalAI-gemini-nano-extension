@@ -3,10 +3,27 @@
 
 // Automatic screenshots can't ask for site access themselves (no click to attach the
 // permission prompt to), so a small card in the prompt bar offers the "Allow" click.
+// The card's "don't show again" choice. Storage can be blocked; then the card simply shows
+// (reading) or the choice lasts only this panel (writing), which is why failures only log.
+const ACCESS_CARD_DISMISSED_KEY = "screenshotAccessDismissed";
+
 function showScreenshotAccessCard() {
   let dismissed = false;
-  try { dismissed = localStorage.getItem("screenshotAccessDismissed") === "1"; } catch (_) { }
+  try {
+    dismissed = localStorage.getItem(ACCESS_CARD_DISMISSED_KEY) === "1";
+  } catch (err) {
+    logDebug("Could not read the access card setting:", err);
+  }
   screenshotAccessCard.classList.toggle("hidden", dismissed);
+}
+
+function rememberAccessCardDismissed(dismissed) {
+  try {
+    if (dismissed) localStorage.setItem(ACCESS_CARD_DISMISSED_KEY, "1");
+    else localStorage.removeItem(ACCESS_CARD_DISMISSED_KEY);
+  } catch (err) {
+    logDebug("Could not save the access card setting:", err);
+  }
 }
 
 function hideScreenshotAccessCard() {
@@ -31,7 +48,7 @@ async function onTabScreenshotModeChange() {
     return;
   }
   const granted = await requestTabAccess(); // first await: keeps the change event's gesture
-  try { localStorage.removeItem("screenshotAccessDismissed"); } catch (_) { }
+  rememberAccessCardDismissed(false);
   if (granted) {
     watchActiveTab();
     refreshAutoScreenshot("open");
@@ -42,7 +59,7 @@ async function onTabScreenshotModeChange() {
 
 function dismissScreenshotAccessCard() {
   hideScreenshotAccessCard();
-  try { localStorage.setItem("screenshotAccessDismissed", "1"); } catch (_) { }
+  rememberAccessCardDismissed(true);
 }
 
 // "Screenshot this tab" in the + menu: works on any page Chrome lets us capture.
@@ -53,14 +70,14 @@ async function screenshotTabFromMenu() {
     alert(tabAccessNeededMessage());
     return;
   }
-  if (pageCapture) clearAttachedImage();
+  if (isCapturing()) clearAttachedImage();
   try {
     const tab = await getActiveTab();
     if (!tab) throw new Error("No active tab");
     await attachTabScreenshot(tab);
     userInput.focus();
   } catch (err) {
-    console.warn("[MyLocalAI] Screenshot failed:", err);
+    logWarn("Screenshot failed:", err);
     alert(PROTECTED_PAGE_MESSAGE);
   }
 }
@@ -82,7 +99,13 @@ async function screenshotFullPageFromMenu() {
     alert(tabAccessNeededMessage());
     return;
   }
+  // One long job at a time: an answer must finish before a capture scrolls the page.
+  if (isAnswering()) {
+    alert("Wait for the current answer to finish, then take the screenshot.");
+    return;
+  }
   clearAttachedImage(); // also cancels an earlier capture
+  setPanelState("capturing");
   const run = { cancel: new AbortController(), stop: new AbortController() };
   pageCapture = run;
   showCaptureStatus("Capturing the whole page…");
@@ -92,14 +115,17 @@ async function screenshotFullPageFromMenu() {
     userInput.focus();
   } catch (err) {
     if (run.cancel.signal.aborted) return; // cancelled by the user; the prompt bar already moved on
-    console.warn("[MyLocalAI] Full-page screenshot failed:", err);
+    logWarn("Full-page screenshot failed:", err);
     clearAttachedImage();
     alert(err?.code === "PAGE_CHANGED"
       ? "The tab changed while capturing, so the full-page screenshot was cancelled. Stay on the page and try again."
       : PROTECTED_PAGE_MESSAGE);
   } finally {
-    // A newer capture may already own the prompt bar.
-    if (pageCapture === run) pageCapture = null;
+    // A newer capture may already own the prompt bar; then this run was ended already.
+    if (pageCapture === run) {
+      pageCapture = null;
+      setPanelState("idle");
+    }
     updateSendButton();
   }
 }
@@ -114,7 +140,7 @@ function showCaptureStatus(text) {
 
 // "Stop & save": ends the capture early and attaches the parts taken so far.
 function stopPageCapture() {
-  if (!pageCapture) return;
+  if (!isCapturing()) return;
   pageCapture.stop.abort();
   showCaptureStatus("Stopping… saving captured parts");
 }

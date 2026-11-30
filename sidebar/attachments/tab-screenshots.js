@@ -83,7 +83,7 @@ async function refreshAutoScreenshot(trigger) {
   const mode = getTabScreenshotMode();
   if (mode === "manual" || !canAttachImages()) return;
   // A full-page capture scrolls the page itself and owns the prompt bar until it finishes.
-  if (pageCapture) return;
+  if (isCapturing()) return;
   // Replacing the image would close the preview the user is looking at.
   if (imageViewer.open) return;
   if (trigger === "tab-change" && !followsTabChanges(mode)) return;
@@ -114,7 +114,7 @@ async function refreshAutoScreenshot(trigger) {
     // Protected page (New Tab, Web Store…): drop the previous page's screenshot so the
     // prompt bar doesn't show a page the user has left.
     if (attachedImageIsAuto) clearAttachedImage();
-    console.warn("[MyLocalAI] Auto screenshot skipped:", err.message || err);
+    logWarn("Auto screenshot skipped:", err.message || err);
   }
 }
 

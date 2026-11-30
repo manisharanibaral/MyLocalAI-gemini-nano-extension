@@ -1,7 +1,7 @@
 // "Stop & save" and the capturing glow drawn on the page.
 // Part of tests/full-page-checks.mjs: runs the capture against a fake page, nothing is rendered.
 import assert from "node:assert/strict";
-import { createBrowser, FakeElement, loadFunctions, plain, scrollingRoot } from "../helpers/fake-page.mjs";
+import { createBrowser, FakeElement, loadFunctions, PANEL_STATE_FUNCTIONS, panelStateStubs, plain, scrollingRoot } from "../helpers/fake-page.mjs";
 import { functionSource, read, sidebarCss, sidebarHtml, sidebarJs } from "../helpers/sources.mjs";
 
 // ===================== PAGE GLOW =====================
@@ -106,7 +106,8 @@ async function captureAndStop(during) {
   const shown = [];
   const run = { cancel: new AbortController(), stop: new AbortController() };
   const classes = new Set();
-  const sandbox = loadFunctions(["showCaptureStatus", "stopPageCapture", "attachFullPageScreenshot", "describePageParts"], {
+  const sandbox = loadFunctions(["showCaptureStatus", "stopPageCapture", "attachFullPageScreenshot", "describePageParts", ...PANEL_STATE_FUNCTIONS], {
+    ...panelStateStubs("capturing"),
     pageCapture: run,
     attachedPage: null,
     btnStopCapture: { disabled: false },
@@ -129,7 +130,7 @@ async function captureAndStop(during) {
         },
       },
     },
-  });
+  }, { consts: ["PANEL_TRANSITIONS"] });
   await sandbox.attachFullPageScreenshot(run);
   assert.deepEqual(shown, ["Capturing… 1 of 5", "Stopping… saving captured parts"],
     "progress doesn't overwrite the stopping message");

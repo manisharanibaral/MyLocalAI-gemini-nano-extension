@@ -9,13 +9,13 @@ async function initNanoSession() {
 
   if (typeof LanguageModel !== "undefined") {
     lm = LanguageModel;
-    console.log("[MyLocalAI] Found: global LanguageModel");
+    logDebug("Found: global LanguageModel");
   } else if (typeof ai !== "undefined" && ai?.languageModel) {
     lm = ai.languageModel;
-    console.log("[MyLocalAI] Found: ai.languageModel");
+    logDebug("Found: ai.languageModel");
   } else if (typeof self !== "undefined" && self?.ai?.languageModel) {
     lm = self.ai.languageModel;
-    console.log("[MyLocalAI] Found: self.ai.languageModel");
+    logDebug("Found: self.ai.languageModel");
   }
 
   if (!lm) throw new Error("NO_NANO_API");
@@ -44,10 +44,10 @@ async function initNanoSession() {
       avail = await lm.availability(nanoTextOptions);
     } catch (e) {
       useTypedNanoOptions = false;
-      console.warn("[MyLocalAI] Nano typed availability check failed, retrying legacy options:", e.message);
+      logWarn("Nano typed availability check failed, retrying legacy options:", e.message);
       avail = await lm.availability(nanoLegacyOptions);
     }
-    console.log("[MyLocalAI] Nano availability:", avail);
+    logDebug("Nano availability:", avail);
     if (avail === "unavailable" || avail === "no") throw new Error("NANO_UNAVAILABLE");
     if ((avail === "downloadable" || avail === "after-download") &&
         navigator.userActivation && !navigator.userActivation.isActive) {
@@ -61,13 +61,13 @@ async function initNanoSession() {
     try {
       const visionAvail = await lm.availability(nanoVisionOptions);
       modelSupportsVision = visionAvail !== "unavailable" && visionAvail !== "no";
-      console.log("[MyLocalAI] Nano vision availability:", visionAvail);
+      logDebug("Nano vision availability:", visionAvail);
     } catch (e) {
-      console.warn("[MyLocalAI] Nano vision availability check failed:", e.message);
+      logWarn("Nano vision availability check failed:", e.message);
     }
   } else if (typeof lm.capabilities === "function") {
     const caps = await lm.capabilities(nanoLegacyOptions);
-    console.log("[MyLocalAI] Nano capabilities:", JSON.stringify(caps));
+    logDebug("Nano capabilities:", JSON.stringify(caps));
     if (caps.available === "no") throw new Error("NANO_UNAVAILABLE");
   }
 
@@ -102,13 +102,13 @@ async function initNanoSession() {
   } catch (e) {
     if (!modelSupportsVision) {
       if (!useTypedNanoOptions) throw e;
-      console.warn("[MyLocalAI] Nano typed session failed, retrying legacy options:", e.message);
+      logWarn("Nano typed session failed, retrying legacy options:", e.message);
       created = await lm.create({
         ...options,
         monitor: createOptions.monitor,
       });
     } else {
-      console.warn("[MyLocalAI] Nano vision session failed, retrying text-only:", e.message);
+      logWarn("Nano vision session failed, retrying text-only:", e.message);
       modelSupportsVision = false;
       created = await lm.create({
         ...options,
@@ -122,20 +122,31 @@ async function initNanoSession() {
   nanoBaseSession = created;
   nanoBaseSystemPrompt = systemText;
   session = await cloneNanoBaseSession();
-  isModelUnloaded = false;
   await applyNanoParamLimits(lm);
   hideStatus();
 
-  console.log("[MyLocalAI] Nano session created. contextWindow:", nanoWindow(), "Vision:", modelSupportsVision);
+  logDebug("Nano session created. contextWindow:", nanoWindow(), "Vision:", modelSupportsVision);
   updateTokenInfo();
 }
 
-// Context accounting: new names (contextWindow/contextUsage/measureContextUsage) with legacy fallbacks.
-function nanoWindow() { return session?.contextWindow ?? session?.maxTokens ?? 0; }
-function nanoUsed() { return session?.contextUsage ?? session?.tokensSoFar ?? 0; }
+// Context accounting. Chrome renamed these twice, so each reads the newest name first:
+//   window:  contextWindow   ← inputQuota         ← maxTokens
+//   used:    contextUsage    ← inputUsage         ← tokensSoFar
+//   measure: measureContextUsage() ← measureInputUsage() ← countPromptTokens()
+// All of them are Nano's own tokenizer, so the counts are real, never a characters guess.
+function nanoWindow() { return session?.contextWindow ?? session?.inputQuota ?? session?.maxTokens ?? 0; }
+function nanoUsed() { return nanoUsageOf(session); }
+function nanoUsageOf(nanoSession) {
+  return nanoSession?.contextUsage ?? nanoSession?.inputUsage ?? nanoSession?.tokensSoFar ?? 0;
+}
+function nanoMeasureFunction(nanoSession) {
+  for (const name of ["measureContextUsage", "measureInputUsage", "countPromptTokens"]) {
+    if (typeof nanoSession?.[name] === "function") return name;
+  }
+  return null;
+}
 function nanoMeasure(text) {
-  if (typeof session?.measureContextUsage === "function") return session.measureContextUsage(text);
-  return session.countPromptTokens(text);
+  return session[nanoMeasureFunction(session)](text);
 }
 
 // ── Nano session lifecycle (base session + one clone per chat) ──
@@ -159,7 +170,7 @@ async function resetNanoChat() {
   // After an idle unload there is no context to reset. Reloading here (e.g. on "New chat")
   // would pull the model back into RAM with no idle timer running, so it would never be
   // freed again; the next send reloads it through ensureModelLoaded() instead.
-  if (isModelUnloaded) return;
+  if (isModelUnloaded()) return;
   // A memory saved since the base session was made changed the system prompt, and a session's
   // system prompt is fixed, so the new chat needs a new base session.
   if (!nanoBaseSession || nanoBaseSystemPrompt !== getSystemPrompt("nano")) {
@@ -167,7 +178,7 @@ async function resetNanoChat() {
     return;
   }
   releaseNanoVariantSessions();
-  try { session?.destroy(); } catch (_) { }
+  destroyNanoSessionSafely(session);
   session = await cloneNanoBaseSession();
 }
 
@@ -184,7 +195,7 @@ async function createNanoVariantSessions(count) {
       watchNanoContextOverflow(clone);
       sessions.push(clone);
     } catch (err) {
-      console.warn("[MyLocalAI] Could not clone Nano session for an extra answer:", err.message);
+      logWarn("Could not clone Nano session for an extra answer:", err.message);
       break;
     }
   }
@@ -202,7 +213,7 @@ function adoptNanoVariant(index) {
 function releaseNanoVariantSessions() {
   for (const s of nanoVariantSessions) {
     if (s === session) continue;
-    try { s?.destroy(); } catch (_) { }
+    destroyNanoSessionSafely(s);
   }
   nanoVariantSessions = [];
 }
@@ -211,10 +222,20 @@ function destroyNanoSessions() {
   releaseNanoVariantSessions();
   // The base session can be the same object as the chat session (no-clone fallback).
   for (const s of new Set([session, nanoBaseSession])) {
-    try { s?.destroy(); } catch (_) { }
+    destroyNanoSessionSafely(s);
   }
   session = null;
   nanoBaseSession = null;
+}
+
+// destroy() throws when Chrome already tore the session down (model removed, panel closing).
+// The session is gone either way, so this only logs it for debugging.
+function destroyNanoSessionSafely(nanoSession) {
+  try {
+    nanoSession?.destroy();
+  } catch (err) {
+    logDebug("Nano session was already destroyed:", err);
+  }
 }
 
 // When the context window fills, Nano silently drops the oldest turns (the system
@@ -264,7 +285,7 @@ async function applyNanoParamLimits(lm) {
     topkValue.textContent = topkSlider.value;
     tempValue.textContent = tempSlider.value;
   } catch (e) {
-    console.warn("[MyLocalAI] LanguageModel.params() failed:", e.message);
+    logWarn("LanguageModel.params() failed:", e.message);
   }
 }
 
@@ -291,9 +312,10 @@ async function recoverIfNanoModelRemoved() {
     });
     if (avail === "available") return false;
     destroyNanoSessions();
-    isModelUnloaded = true;
+    markModelUnloaded();
     return true;
-  } catch (_) {
+  } catch (err) {
+    logDebug("Could not check whether Chrome removed Gemini Nano:", err);
     return false;
   }
 }

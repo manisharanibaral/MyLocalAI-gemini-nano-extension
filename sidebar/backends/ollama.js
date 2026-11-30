@@ -42,7 +42,7 @@ async function initOllamaSession() {
     throw new Error("OLLAMA_INVALID_RESPONSE");
   }
   const models = (data.models || []).map((m) => m.name);
-  console.log("[MyLocalAI] Ollama models available:", models);
+  logDebug("Ollama models available:", models);
 
   // Check if the requested model exists in local tags
   const modelExistsLocally = models.some((m) => m === model || m.startsWith(model.split(":")[0]));
@@ -50,7 +50,6 @@ async function initOllamaSession() {
 
   // Session is just "connection verified" for Ollama
   session = null; // no persistent session object for Ollama
-  isModelUnloaded = false;
   modelSupportsVision = false;
   modelSupportsThinking = false;
 
@@ -67,42 +66,19 @@ async function initOllamaSession() {
     if (showResp.ok) {
       showSucceeded = true;
       const showData = await showResp.json();
-      const caps = showData.capabilities || [];
-      const families = showData.details?.families || [];
-      console.log(`[MyLocalAI] Model "${model}" capabilities:`, caps, "families:", families);
-
-      // Vision detection from API
-      modelSupportsVision = caps.includes("vision") ||
-        families.some(f => f.toLowerCase().includes('clip') || f.toLowerCase().includes('vision'));
-
-      // Thinking detection from API
-      modelSupportsThinking = caps.includes("thinking");
+      ({ vision: modelSupportsVision, thinking: modelSupportsThinking } = detectOllamaModelCaps(model, showData));
+      logDebug(`Model "${model}" capabilities:`, showData.capabilities, "families:", showData.details?.families);
     }
   } catch (e) {
-    console.warn(`[MyLocalAI] /api/show request failed for "${model}":`, e.message);
+    logWarn(`/api/show request failed for "${model}":`, e.message);
   }
 
   // If /api/show didn't work, fall back to name-based heuristics.
   // This covers cloud models that haven't been pulled yet but will
   // auto-pull when the user sends a chat request.
   if (!showSucceeded) {
-    const lowerModel = model.toLowerCase();
-
-    // Name-based vision heuristics
-    modelSupportsVision =
-      lowerModel.includes('llava') ||
-      lowerModel.includes('vision') ||
-      lowerModel.includes('minicpm') ||
-      lowerModel.startsWith('gemma3') ||
-      lowerModel.startsWith('gemma4');
-
-    // Name-based thinking heuristics
-    modelSupportsThinking =
-      lowerModel.includes('deepseek-r1') ||
-      lowerModel.includes('qwq') ||
-      lowerModel.startsWith('gemma4');
-
-    console.info(`[MyLocalAI] /api/show unavailable for "${model}". Using name heuristics. Vision: ${modelSupportsVision}, Thinking: ${modelSupportsThinking}`);
+    ({ vision: modelSupportsVision, thinking: modelSupportsThinking } = detectOllamaModelCaps(model));
+    logDebug(`/api/show unavailable for "${model}". Using name heuristics. Vision: ${modelSupportsVision}, Thinking: ${modelSupportsThinking}`);
   }
 
   // Known to Ollama when /api/show answered, it is in the local tags, or it is a cloud model
@@ -110,10 +86,30 @@ async function initOllamaSession() {
   // header warns, because the first reply will fail unless Ollama can pull the model.
   isOllamaModelValid = showSucceeded || isCloudModel || modelExistsLocally;
   if (!isOllamaModelValid) {
-    console.warn(`[MyLocalAI] Model "${model}" not found locally or in cloud. It may be pulled on first use.`);
+    logWarn(`Model "${model}" not found locally or in cloud. It may be pulled on first use.`);
   }
 
-  console.log(`[MyLocalAI] Ollama ready at ${baseUrl} with model ${model}. Vision: ${modelSupportsVision}, Thinking: ${modelSupportsThinking}`);
+  logDebug(`Ollama ready at ${baseUrl} with model ${model}. Vision: ${modelSupportsVision}, Thinking: ${modelSupportsThinking}`);
+}
+
+// What a model can do: { vision, thinking }. With showData (Ollama's /api/show reply) the
+// answer comes from Ollama itself; without it (a cloud model not pulled yet) it is guessed
+// from the name. The setup check and the settings "Test" both use this one rule.
+function detectOllamaModelCaps(model, showData = null) {
+  if (showData) {
+    const caps = showData.capabilities || [];
+    const families = (showData.details?.families || []).map(f => f.toLowerCase());
+    return {
+      vision: caps.includes("vision") || families.some(f => f.includes("clip") || f.includes("vision")),
+      thinking: caps.includes("thinking"),
+    };
+  }
+  const name = model.toLowerCase();
+  return {
+    vision: ["llava", "vision", "minicpm"].some(part => name.includes(part)) ||
+      name.startsWith("gemma3") || name.startsWith("gemma4"),
+    thinking: ["deepseek-r1", "qwq"].some(part => name.includes(part)) || name.startsWith("gemma4"),
+  };
 }
 
 // The request body is built in ollama-request.js: trimmed history, images on the newest
