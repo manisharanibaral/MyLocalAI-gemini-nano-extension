@@ -58,7 +58,7 @@ const LONG_DOCUMENT = "The quarterly report covers revenue, hiring and risks. ".
 
   await panel.evaluate('sendMessage("Thanks, and a short follow-up?")');
   assert.equal(calls.streams.at(-1).params.mode, InferenceMode.PREFER_ON_DEVICE, "the next short message is back on the device");
-  assert.match(panel.evaluate("tokenInfo.textContent"), /last answer: on-device/, "the footer follows the last answer");
+  assert.match(panel.evaluate("tokenInfo.textContent"), /msgs · Nano$/, "the footer follows the last answer");
 }
 
 // ===================== ON-DEVICE ONLY: A LONG MESSAGE NEVER REACHES THE CLOUD =====================
@@ -161,7 +161,7 @@ const LONG_DOCUMENT = "The quarterly report covers revenue, hiring and risks. ".
   const chip = chips(panel).at(-1);
   assert.match(chip.textContent, /On-device · Gemini Nano · cloud failed/, "the chip says the cloud model did not answer");
   assert.match(chip.title, /App Check/, "and points at the usual cause");
-  assert.match(panel.evaluate("tokenInfo.textContent"), /last answer: on-device \(Gemini Nano\) · cloud failed/);
+  assert.match(panel.evaluate("tokenInfo.textContent"), /msgs · Nano \(cloud failed\)$/);
 }
 {
   const { panel } = await firebasePanel({ route: "prefer-device" });

@@ -18,15 +18,17 @@ const settingsJs = read("providers/firebase-settings.js");
 const routingJs = read("providers/firebase-routing.js");
 const shrinkJs = read("providers/firebase-shrink.js");
 const helpJs = read("providers/firebase-help.js");
+const deadlineJs = read("providers/firebase-cloud-deadline.js");
+const deviceJs = read("providers/firebase-device.js");
 // firebase-backend.js uses the helpers that sidebar.html loads just before it.
 const loadProvider = (sandbox) => {
-  for (const helper of [promptJs, settingsJs, routingJs, shrinkJs, helpJs]) vm.runInNewContext(helper, sandbox);
+  for (const helper of [promptJs, settingsJs, routingJs, shrinkJs, helpJs, deadlineJs, deviceJs]) vm.runInNewContext(helper, sandbox);
   vm.runInNewContext(backendJs, sandbox);
   return sandbox.window.MYLOCALAI_PROVIDERS.firebase;
 };
 
 // ===== New files exist; the extension root stays free of package.json =====
-for (const file of ["providers/firebase-backend.js", "providers/firebase-settings.js", "providers/firebase-routing.js", "providers/firebase-shrink.js", "providers/firebase-help.js", "firebase-settings.example.js", "vendor/firebase-ai.js",
+for (const file of ["providers/firebase-backend.js", "providers/firebase-settings.js", "providers/firebase-routing.js", "providers/firebase-shrink.js", "providers/firebase-help.js", "providers/firebase-cloud-deadline.js", "providers/firebase-device.js", "firebase-settings.example.js", "vendor/firebase-ai.js",
   "tools/firebase-bundle/package.json", "tools/firebase-bundle/entry.js", "docs/HACKATHON_RULES.md"]) {
   assert.ok(exists(file), `${file} should exist`);
 }
@@ -71,7 +73,7 @@ if (canZip) {
   console.warn("! zip/unzip not installed: the zip contents were not checked");
 }
 for (const file of ["providers/firebase-backend.js", "providers/firebase-prompt.js", "providers/firebase-settings.js",
-  "providers/firebase-routing.js", "providers/firebase-shrink.js", "providers/firebase-help.js", "vendor/firebase-ai.js", "sidebar.html", ...sidebarPaths, "config.js", "manifest.json"]) {
+  "providers/firebase-routing.js", "providers/firebase-shrink.js", "providers/firebase-help.js", "providers/firebase-cloud-deadline.js", "providers/firebase-device.js", "vendor/firebase-ai.js", "sidebar.html", ...sidebarPaths, "config.js", "manifest.json"]) {
   assert.ok(exists(`${dist}${file}`), `dist should ship ${file}`);
 }
 {
@@ -190,7 +192,7 @@ assert.ok(sidebarJs.indexOf("function streamOllama(") < sidebarJs.indexOf("funct
   const backendTag = sidebarHtml.indexOf('src="providers/firebase-backend.js"');
   const sidebarTag = sidebarHtml.indexOf('src="sidebar/');
   assert.ok(configTag < backendTag && backendTag < sidebarTag, "firebase-backend.js loads after config.js, before the sidebar scripts");
-  for (const helper of ["firebase-prompt", "firebase-settings", "firebase-routing"]) {
+  for (const helper of ["firebase-prompt", "firebase-settings", "firebase-routing", "firebase-cloud-deadline", "firebase-device"]) {
     const tag = sidebarHtml.indexOf(`src="providers/${helper}.js"`);
     assert.ok(tag > configTag && tag < backendTag, `${helper}.js loads before firebase-backend.js, which reads it at load time`);
   }
@@ -434,3 +436,60 @@ console.log("Firebase checks passed");
 }
 
 console.log("Firebase shrink checks passed");
+
+// ===== A silent cloud model (providers/firebase-cloud-deadline.js) =====
+// The Firebase SDK only falls back to Nano when the cloud request *fails*; a slow or silent
+// cloud hung the panel. The panel behaviour is tested in tests/panel/firebase-cloud-deadline.mjs.
+{
+  const sandbox = { window: {}, console, setTimeout, clearTimeout, AbortController, DOMException };
+  vm.runInNewContext(routingJs, sandbox);
+  vm.runInNewContext(deadlineJs, sandbox);
+  const routing = sandbox.window.MyLocalAIFirebaseRouting;
+  const deadline = sandbox.window.MyLocalAIFirebaseCloudDeadline;
+
+  const slow = routing.describeAnswerSource({ onDevice: true, cloudModelId: "gemini-4-hydrogen", reason: routing.REASONS.cloudTimedOut });
+  assert.equal(slow.label, "⚡ On-device · Gemini Nano · cloud too slow", "the chip names a timeout, not an App Check failure");
+  assert.match(slow.title, /gemini-4-hydrogen sent no answer in time/);
+  assert.equal(routing.cloudStatusNote(routing.REASONS.cloudTimedOut), " (cloud too slow)");
+  assert.equal(routing.cloudStatusNote(routing.REASONS.cloudFailed), " (cloud failed)");
+  assert.equal(routing.cloudStatusNote(routing.REASONS.none), "");
+
+  assert.equal(deadline.watchesCloud("PREFER_IN_CLOUD"), true);
+  assert.equal(deadline.watchesCloud("ONLY_IN_CLOUD"), true);
+  assert.equal(deadline.watchesCloud("PREFER_ON_DEVICE"), false, "Nano's slow first load is not cut off");
+  assert.equal(deadline.watchesCloud("ONLY_ON_DEVICE"), false);
+
+  // The explicit states: waiting → answering | timed-out | stopped, and nothing moves after that.
+  const { DEADLINE } = deadline;
+  const answering = deadline.startFirstTextDeadline(null, 20);
+  assert.equal(answering.state(), DEADLINE.waiting);
+  answering.noteText();
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.equal(answering.state(), DEADLINE.answering, "first text cancels the deadline");
+  assert.equal(answering.signal.aborted, false);
+  answering.stop();
+  assert.equal(answering.state(), DEADLINE.answering, "stop() after an answer keeps the final state");
+
+  const silent = deadline.startFirstTextDeadline(null, 10);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(silent.state(), DEADLINE.timedOut);
+  assert.equal(silent.signal.aborted, true, "a timed-out attempt is aborted");
+  silent.noteText();
+  assert.equal(silent.state(), DEADLINE.timedOut, "late text cannot undo a timeout");
+
+  const user = new AbortController();
+  const stopped = deadline.startFirstTextDeadline(user.signal, 1000);
+  user.abort();
+  assert.equal(stopped.state(), DEADLINE.stopped, "Stop ends the attempt");
+  assert.equal(stopped.signal.aborted, true);
+  stopped.stop();
+
+  // readStream gives up on a stream that never yields once the signal aborts.
+  const neverEnding = { [Symbol.asyncIterator]: () => ({ next: () => new Promise(() => { }) }) };
+  const reader = new AbortController();
+  const reading = deadline.readStream(neverEnding, reader.signal, () => { });
+  reader.abort(new Error("gave up"));
+  await assert.rejects(reading, /gave up/, "a silent stream cannot hold the answer for ever");
+}
+
+console.log("Firebase cloud deadline checks passed");

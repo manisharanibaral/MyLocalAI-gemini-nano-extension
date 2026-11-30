@@ -171,6 +171,42 @@
           </div>
         </section>
 
+        <!-- Firebase hybrid edition only: firebase-backend.js un-hides and wires this card. -->
+        <section id="firebase-settings" class="settings-card hidden" aria-labelledby="firebase-settings-label">
+          <h2 id="firebase-settings-label" class="settings-card-title">Firebase AI Logic · hybrid</h2>
+          <!-- One switch for everything that can reach the internet; firebase-backend.js wires it. -->
+          <label class="settings-switch" for="firebase-cloud-switch">
+            <span class="settings-switch-text">
+              <span class="settings-label">Cloud &amp; internet</span>
+              <span class="settings-hint">Off: nothing leaves this device. Gemini Nano answers on its own.</span>
+            </span>
+            <input id="firebase-cloud-switch" type="checkbox" role="switch" checked />
+            <span class="switch-track" aria-hidden="true"></span>
+          </label>
+          <div class="settings-group">
+            <label class="settings-label" for="firebase-route">Where answers run</label>
+            <div class="select-wrap">
+              <select id="firebase-route" class="settings-input">
+                <option value="device">On-device only (default, private)</option>
+                <option value="prefer-device">On-device first, cloud Gemini fallback</option>
+                <option value="prefer-cloud">Cloud Gemini first, on-device fallback</option>
+              </select>
+              <svg class="select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </div>
+            <p class="settings-hint">☁️ Cloud options send your messages, page text and images to Google's Gemini API through Firebase.</p>
+          </div>
+          <div class="settings-group">
+            <label class="settings-label" for="firebase-cloud-model">Cloud model</label>
+            <div class="select-wrap">
+              <select id="firebase-cloud-model" class="settings-input">
+                <option value="fast">Fast · gemini-3.5-flash-lite</option>
+                <option value="frontier">Frontier · gemini-4-hydrogen</option>
+              </select>
+              <svg class="select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </div>
+          </div>
+        </section>
+
         <section class="settings-card" aria-labelledby="settings-context-title">
           <h2 class="settings-card-title" id="settings-context-title">Memory &amp; context</h2>
           <div class="settings-row">
@@ -224,42 +260,6 @@
           <label class="settings-switch" for="debug-panel-switch"><span class="settings-switch-text"><span class="settings-label">Show debug panel</span>
             <span class="settings-hint">A small box above the message bar: which AI answers, what the panel is doing, and token use.</span></span>
             <input id="debug-panel-switch" type="checkbox" role="switch" /><span class="switch-track" aria-hidden="true"></span></label>
-        </section>
-
-        <!-- Firebase hybrid edition only: firebase-backend.js un-hides and wires this card. -->
-        <section id="firebase-settings" class="settings-card hidden" aria-labelledby="firebase-settings-label">
-          <h2 id="firebase-settings-label" class="settings-card-title">Firebase AI Logic · hybrid</h2>
-          <!-- One switch for everything that can reach the internet; firebase-backend.js wires it. -->
-          <label class="settings-switch" for="firebase-cloud-switch">
-            <span class="settings-switch-text">
-              <span class="settings-label">Cloud &amp; internet</span>
-              <span class="settings-hint">Off: Firebase cloud is never called, so nothing leaves this device. Answers use on-device Gemini Nano only.</span>
-            </span>
-            <input id="firebase-cloud-switch" type="checkbox" role="switch" checked />
-            <span class="switch-track" aria-hidden="true"></span>
-          </label>
-          <div class="settings-group">
-            <label class="settings-label" for="firebase-route">Where answers run</label>
-            <div class="select-wrap">
-              <select id="firebase-route" class="settings-input">
-                <option value="device">On-device only (default, private)</option>
-                <option value="prefer-device">On-device first, cloud Gemini fallback</option>
-                <option value="prefer-cloud">Cloud Gemini first, on-device fallback</option>
-              </select>
-              <svg class="select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
-            </div>
-            <p class="settings-hint">☁️ Cloud options send your messages, page context and attached images to Google's Gemini Developer API through Firebase. Off by default.</p>
-          </div>
-          <div class="settings-group">
-            <label class="settings-label" for="firebase-cloud-model">Cloud model</label>
-            <div class="select-wrap">
-              <select id="firebase-cloud-model" class="settings-input">
-                <option value="fast">Fast · gemini-3.5-flash-lite</option>
-                <option value="frontier">Frontier · gemini-4-hydrogen</option>
-              </select>
-              <svg class="select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
-            </div>
-          </div>
         </section>
 
       </div>
@@ -446,14 +446,15 @@
   </dialog>
   <script src="vendor/purify.min.js"></script>
   <script src="vendor/marked.umd.js"></script>
-  <script src="config.js"></script>
-  <!-- Registers optional providers; loads the Firebase SDK only when config.js enables "firebase". -->
+  <script src="config.js"></script> <!-- providers/ register optional providers; the Firebase SDK loads only when config.js enables "firebase". -->
   <script src="providers/firebase-prompt.js"></script>
   <script src="providers/firebase-settings.js"></script>
   <script src="providers/firebase-routing.js"></script>
   <script src="providers/firebase-remote-config.js"></script>
   <script src="providers/firebase-shrink.js"></script>
   <script src="providers/firebase-help.js"></script>
+  <script src="providers/firebase-cloud-deadline.js"></script>
+  <script src="providers/firebase-device.js"></script>
   <script src="providers/firebase-backend.js"></script>
   <script src="features/model-switcher.js"></script>
   <script src="features/capture-indicator.js"></script>

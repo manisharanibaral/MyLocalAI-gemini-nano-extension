@@ -15,8 +15,21 @@ const plain = (value) => JSON.parse(JSON.stringify(value));
 // remoteValues: Remote Config parameters "set in the console", e.g. { cloud_model_fast: "gemini-…" }.
 // cloudFails: the cloud call fails (e.g. App Check 403); like the real SDK, "Cloud first" then
 // answers on-device without saying why.
-export function fakeFirebaseSdk({ jsonAnswer = '{"action":"none"}', remoteValues = {}, cloudFails = false } = {}) {
-  const calls = { aiOptions: null, apps: 0, models: [], streams: [], json: [], remoteConfigFetches: 0, liveWatchers: 0, liveStops: 0 };
+// cloudHangs: the cloud model never answers, and the real SDK does NOT fall back for that:
+//   "request" — the request never returns (the SDK's own timeout is 3 minutes);
+//   "stream"  — the stream starts but no text ever arrives (the SDK has no timeout then).
+// The hung request ends only when the signal it was given aborts, like a real fetch.
+export function fakeFirebaseSdk({ jsonAnswer = '{"action":"none"}', remoteValues = {}, cloudFails = false, cloudHangs = "" } = {}) {
+  const calls = { aiOptions: null, apps: 0, models: [], streams: [], json: [], remoteConfigFetches: 0, liveWatchers: 0, liveStops: 0, hungAborts: 0 };
+  const isCloudMode = (mode) => mode === InferenceMode.PREFER_IN_CLOUD || mode === InferenceMode.ONLY_IN_CLOUD;
+
+  // Settles only when `signal` aborts (counted, so a test sees the hung request was cancelled).
+  function hangUntilAborted(signal) {
+    return new Promise((_, reject) => signal?.addEventListener("abort", () => {
+      calls.hungAborts += 1;
+      reject(signal.reason);
+    }, { once: true }));
+  }
   const liveObservers = new Set();
 
   function sourceFor(mode) {
@@ -57,8 +70,12 @@ export function fakeFirebaseSdk({ jsonAnswer = '{"action":"none"}', remoteValues
       const source = sourceFor(params.mode);
       return {
         initializeDeviceModel: async () => { },
-        async generateContentStream(request) {
+        async generateContentStream(request, options = {}) {
           calls.streams.push({ params: plain(params), request: plain(request) });
+          if (cloudHangs === "request" && isCloudMode(params.mode)) await hangUntilAborted(options.signal);
+          if (cloudHangs === "stream" && isCloudMode(params.mode)) {
+            return { stream: (async function* silent() { await hangUntilAborted(options.signal); })() };
+          }
           async function* chunks() {
             yield { text: () => "Hello ", inferenceSource: source };
             // Like the real SDK, only the cloud reports token counts (on the last chunk).
@@ -67,8 +84,9 @@ export function fakeFirebaseSdk({ jsonAnswer = '{"action":"none"}', remoteValues
           }
           return { stream: chunks() };
         },
-        async generateContent(request) {
+        async generateContent(request, options = {}) {
           calls.json.push({ params: plain(params), request: plain(request) });
+          if (cloudHangs && isCloudMode(params.mode)) await hangUntilAborted(options.signal);
           return { response: { text: () => jsonAnswer, inferenceSource: source } };
         },
       };
@@ -78,13 +96,14 @@ export function fakeFirebaseSdk({ jsonAnswer = '{"action":"none"}', remoteValues
 }
 
 // Everything the panel needs to boot as the firebase-hybrid edition with this fake SDK.
-export function firebasePanelOptions(sdk, storage = {}) {
+// deviceStatus: what LanguageModel.availability() says about on-device Gemini Nano.
+export function firebasePanelOptions(sdk, storage = {}, { deviceStatus = "available" } = {}) {
   return {
     storage,
     globals: {
       MyLocalAIFirebase: sdk,
       MYLOCALAI_FIREBASE: { config: { apiKey: "test-key", projectId: "test-project", appId: "test-app" }, appCheckDebugToken: "" },
-      LanguageModel: { availability: async () => "available", params: async () => ({ maxTopK: 8, maxTemperature: 2 }) },
+      LanguageModel: { availability: async () => deviceStatus, params: async () => ({ maxTopK: 8, maxTemperature: 2 }) },
       self: {},
     },
     afterScripts: { "config.js": 'window.MYLOCALAI_CONFIG = { edition: "firebase-hybrid", backends: ["firebase"] };' },

@@ -16,46 +16,58 @@
   to   { opacity: 1; transform: translateY(0); }
 }
 
-/* The settings panel itself has no padding: its body scrolls and the action
-   footer stays pinned underneath, so the panel never pushes the chat off-screen. */
+/* Settings float over the chat instead of pushing it down, so the home screen underneath
+   never moves or resizes. The panel fills the space below the header; its body scrolls and
+   the action footer stays pinned. */
 #settings-panel {
+  position: absolute;
+  top: var(--header-height);
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 5;
   padding: 0;
   gap: 0;
-  max-height: 72vh;
+  border-bottom: none;
+  animation: none;
 }
 .settings-scroll {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 14px 14px 4px;
+  padding: 14px 14px 6px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 .settings-card {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 12px;
+  gap: 14px;
+  padding: 14px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  background: hsla(230, 20%, 6%, 0.25);
+  background: var(--bg-primary);
 }
 .settings-card-title {
   margin: 0;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   text-transform: uppercase;
   letter-spacing: 0.08em;
 }
 .settings-actions {
   display: grid;
-  gap: 8px;
+  gap: 6px;
   padding: 12px 14px 14px;
   border-top: 1px solid var(--border-subtle);
   background: var(--bg-secondary);
 }
 
 .settings-group { display: flex; flex-direction: column; gap: 6px; }
+/* A hint under a control reads as part of it, so it hugs the control. */
+.settings-group > .settings-hint { margin: 0; }
 .settings-label { font-size: 12px; font-weight: 500; color: var(--text-secondary); }
 /* Slider readouts sit at the right end of their label row as small pills. */
 .settings-value {
@@ -79,7 +91,7 @@
 /* Several buttons after a label (save + delete prompt) stay together at the right. */
 .settings-label-row > .settings-label { margin-right: auto; }
 /* A quiet note inside a label, e.g. when a setting takes effect. */
-.settings-hint { font-weight: 400; color: var(--text-muted); }
+.settings-hint { font-weight: 400; font-size: 11px; line-height: 1.4; color: var(--text-muted); }
 
 .icon-btn-sm {
   width: 24px; height: 24px;

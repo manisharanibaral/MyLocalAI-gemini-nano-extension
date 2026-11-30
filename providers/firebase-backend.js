@@ -20,12 +20,6 @@
   const SDK_PATH = "vendor/firebase-ai.js";
   const SETTINGS_PATH = "firebase-settings.local.js";
 
-  const TEXT_IO = { expectedInputs: [{ type: "text", languages: ["en"] }], expectedOutputs: [{ type: "text", languages: ["en"] }] };
-  const VISION_IO = {
-    expectedInputs: [{ type: "text", languages: ["en"] }, { type: "image", languages: ["en"] }],
-    expectedOutputs: [{ type: "text", languages: ["en"] }],
-  };
-
   // ===================== STATE =====================
   let firebaseServices = null;      // { sdk, app, ai } — created once per page (App Check can't be re-initialized)
   let deviceModel = { status: "unknown", vision: false, limits: null };
@@ -45,11 +39,14 @@
 
   // In providers/firebase-routing.js (per-request routing, answer labels, structured output).
   const {
-    REASONS, fitsOnDevice, chooseRequestMode, reasonAfterAnswer, tooLongForDeviceMessage, describeAnswerSource, describeTokenUse, structuredOutputParams,
+    REASONS, cloudStatusNote, fitsOnDevice, chooseRequestMode, reasonAfterAnswer, tooLongForDeviceMessage, describeAnswerSource, describeTokenUse, structuredOutputParams,
   } = window.MyLocalAIFirebaseRouting;
   // In providers/firebase-shrink.js: Chrome's on-device Summarizer, tried before a long page leaves the device.
   const { shrinkLastPage } = window.MyLocalAIFirebaseShrink;
   const { setupErrorTitle, setupHelpLines } = window.MyLocalAIFirebaseHelp;
+  // In providers/firebase-cloud-deadline.js: a slow or silent cloud model can't hang the panel.
+  const { runWithCloudDeadline, readStream, raceWithSignal } = window.MyLocalAIFirebaseCloudDeadline;
+  const { TEXT_IO, VISION_IO, checkDeviceModel } = window.MyLocalAIFirebaseDevice;
 
   // ===================== LOADING =====================
   // Extension pages may only run scripts shipped with the extension; these are local files.
@@ -150,23 +147,7 @@
   }
 
   // ===================== ON-DEVICE MODEL =====================
-  // Same availability check the Firebase SDK runs, done here so the UI can explain what's missing.
-  async function checkDeviceModel() {
-    if (typeof LanguageModel === "undefined") return { status: "unavailable", vision: false, limits: null };
-    try {
-      const vision = await LanguageModel.availability(VISION_IO);
-      if (vision === "available") return { status: vision, vision: true, limits: await readDeviceLimits() };
-      const text = await LanguageModel.availability(TEXT_IO);
-      return { status: text, vision: false, limits: text === "available" ? await readDeviceLimits() : null };
-    } catch (e) {
-      console.warn("[MyLocalAI] LanguageModel.availability failed:", e.message);
-      return { status: "unavailable", vision: false, limits: null };
-    }
-  }
-
-  async function readDeviceLimits() {
-    try { return typeof LanguageModel.params === "function" ? await LanguageModel.params() : null; } catch (_) { return null; }
-  }
+  // checkDeviceModel() is in providers/firebase-device.js.
 
   // Downloading needs a user gesture (Chrome rule, repeated in the Firebase docs). Retry is one.
   async function downloadDeviceModel(settings, showProgress) {
@@ -266,27 +247,39 @@
     startBackgroundDownload(settings);
     const { prompt, shrunk } = await promptForRequest({ history, settings, signal, onText });
     const routing = routeRequest(settings, prompt);
-    const model = await getModel(settings, routing.mode);
-    const result = await model.generateContentStream(buildRequest(prompt, images), { signal });
-
-    let fullText = "";
-    let source = "";
-    let usage = null;
-    for await (const chunk of result.stream) {
-      // The on-device stream ignores the signal, so stop reading it ourselves.
-      throwIfAborted(signal);
-      fullText += chunk.text();
-      if (chunk.inferenceSource) source = chunk.inferenceSource;
-      if (chunk.usageMetadata) usage = chunk.usageMetadata;
-      onText(fullText);
-    }
-    lastTokenUse = describeTokenUse(prompt, usage);
-    lastInferenceSource = source || sourceImpliedByMode(routing.mode);
-    lastAnswerReason = reasonAfterAnswer(routing, answeredOnDevice(), shrunk);
-    if (lastAnswerReason === REASONS.cloudFailed) {
+    const request = buildRequest(prompt, images);
+    // A cloud answer gets a deadline for its first text; "Cloud first" then asks Nano (firebase-cloud-deadline.js).
+    const { result: answer, fallback } = await runWithCloudDeadline({
+      modeKey: routing.mode,
+      signal,
+      attempt: (attemptSignal, noteText) => streamAttempt({ request, modeKey: routing.mode, settings, signal: attemptSignal, onText, noteText }),
+      retryOnDevice: (userSignal) => streamAttempt({ request, modeKey: "ONLY_ON_DEVICE", settings, signal: userSignal, onText }),
+      deviceReady: () => deviceModel.status === "available",
+      cloudModelName: CLOUD_MODELS[currentCloudModel()].id,
+    });
+    lastTokenUse = describeTokenUse(prompt, answer.usage);
+    lastInferenceSource = answer.source || sourceImpliedByMode(fallback ? "ONLY_ON_DEVICE" : routing.mode);
+    lastAnswerReason = fallback === "timed-out" ? REASONS.cloudTimedOut : reasonAfterAnswer(routing, answeredOnDevice(), shrunk);
+    if (lastAnswerReason === REASONS.cloudFailed && !fallback) {
       console.warn("[MyLocalAI] Cloud first: the cloud request failed, so Gemini Nano answered. See the @firebase errors above (App Check 403 = debug token not registered).");
     }
-    return { content: fullText, reasoning: "", source: answerSource(lastAnswerReason) };
+    return { content: answer.text, reasoning: "", source: answerSource(lastAnswerReason) };
+  }
+
+  // One request on one inference mode. `signal` aborts it on Stop or when the cloud deadline runs out.
+  async function streamAttempt({ request, modeKey, settings, signal, onText, noteText = () => { } }) {
+    const model = await getModel(settings, modeKey);
+    const result = await raceWithSignal(model.generateContentStream(request, { signal }), signal);
+    const answer = { text: "", source: "", usage: null };
+    await readStream(result.stream, signal, (chunk) => {
+      const text = chunk.text();
+      if (text) noteText();
+      answer.text += text;
+      if (chunk.inferenceSource) answer.source = chunk.inferenceSource;
+      if (chunk.usageMetadata) answer.usage = chunk.usageMetadata;
+      onText(answer.text);
+    });
+    return answer;
   }
 
   function answeredOnDevice() {
@@ -342,14 +335,29 @@
 
   async function generateJsonOnce({ prompt, schema, signal, settings }) {
     throwIfAborted(signal);
-    const { sdk, ai } = await ensureFirebaseServices();
+    await ensureFirebaseServices();
     const routing = routeRequest(settings, prompt);
-    const params = buildModelParams(settings, routing.mode, currentCloudModel());
+    // Same deadline as chat answers: a silent cloud must not hold the answer queue (the memory
+    // tool runs after every reply, so the next message would wait behind it).
+    const { result } = await runWithCloudDeadline({
+      modeKey: routing.mode,
+      signal,
+      attempt: (attemptSignal) => jsonAttempt({ prompt, schema, settings, modeKey: routing.mode, signal: attemptSignal }),
+      retryOnDevice: (userSignal) => jsonAttempt({ prompt, schema, settings, modeKey: "ONLY_ON_DEVICE", signal: userSignal }),
+      deviceReady: () => deviceModel.status === "available",
+      cloudModelName: CLOUD_MODELS[currentCloudModel()].id,
+    });
+    return result;
+  }
+
+  async function jsonAttempt({ prompt, schema, settings, modeKey, signal }) {
+    const { sdk, ai } = firebaseServices;
+    const params = buildModelParams(settings, modeKey, currentCloudModel());
     const output = structuredOutputParams(schema);
     params.inCloudParams.generationConfig = { ...params.inCloudParams.generationConfig, ...output.cloudGenerationConfig };
     params.onDeviceParams.promptOptions = output.devicePromptOptions;
     // A separate model: the chat model's on-device session must not get the JSON constraint.
-    const result = await sdk.getGenerativeModel(ai, params).generateContent(prompt, { signal });
+    const result = await raceWithSignal(sdk.getGenerativeModel(ai, params).generateContent(prompt, { signal }), signal);
     return result.response.text();
   }
 
@@ -414,8 +422,8 @@
     return {
       badge: isCloudAllowed() ? "Firebase Hybrid" : "Firebase Hybrid",
       hint: route.usesCloud
-        ? ` Gemini Nano${onDevice ? "" : " (not ready)"} + cloud ${cloud}`
-        : " Gemini Nano · on-device",
+        ? `Nano${onDevice ? "" : " (not ready)"} + ${cloud}`
+        : "Gemini Nano · on-device",
       welcome: route.usesCloud
         ? `Powered by Firebase AI Logic. your messages go to Google's ${cloud}.`
         : "Gemini Nano, on your device. Cloud currently fallback is off.",
@@ -434,12 +442,13 @@
   }
 
   function statusLine(messageCount) {
-    if (!lastInferenceSource) return `${messageCount} messages`;
+    const count = `${messageCount} msgs`;
+    if (!lastInferenceSource) return count;
     // Compare with the SDK's constant: its values ("on_device") differ from the key names.
     const where = lastInferenceSource === firebaseServices?.sdk.InferenceSource.ON_DEVICE
-      ? `on-device (Gemini Nano)${lastAnswerReason === REASONS.cloudFailed ? " · cloud failed" : ""}`
-      : `cloud (${CLOUD_MODELS[currentCloudModel()].id})`;
-    return `${messageCount} messages · last answer: ${where}`;
+      ? `Nano${cloudStatusNote(lastAnswerReason)}`
+      : "cloud";
+    return `${count} · ${where}`;
   }
 
   // Rows for the sidebar's debug panel (sidebar/ui/debug-panel.js); they replace its rows of the same name.

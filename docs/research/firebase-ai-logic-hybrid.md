@@ -145,6 +145,12 @@ const name = getValue(rc, "model_name").asString(); // .getSource(): "remote" | 
 - **Hybrid `PREFER_IN_CLOUD` fallback (SDK source, `callCloudOrDevice`):** a cloud `AIError` in
   `errorsCausingFallback` (incl. `FETCH_ERROR`, e.g. App Check 403) silently switches to
   on-device if Nano is available; only `inferenceSource` reveals it.
+- **No fallback for a slow or silent cloud (read in `vendor/firebase-ai.js`, 2026-11-30):** the
+  fallback list is only `FETCH_ERROR`, `ERROR`, `API_NOT_ENABLED`. The request timeout defaults to
+  180 s, covers only the wait for response headers (cleared once `fetch` returns), and fires as an
+  `AbortError`, which is *not* wrapped and so never falls back. A stream that starts and then sends
+  nothing has no timeout at all. This repo's answer: `providers/firebase-cloud-deadline.js`
+  (first-text deadline, then one Nano retry on "Cloud first").
 
 ## Production checklist (summary)
 

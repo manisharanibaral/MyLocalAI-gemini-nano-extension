@@ -19,7 +19,14 @@ import { functionBody, read, scriptPaths, sidebarCss, sidebarHtml, sidebarJs, si
     "idle-unload", "tab-screenshot-mode", "ollama-model", "ollama-url", "debug-panel-switch"]) {
     assert.ok(panel.slice(0, scrollEnd).includes(`id="${id}"`), `settings body should still contain #${id}`);
   }
-  assert.match(sidebarCss, /#settings-panel\s*\{[^}]*max-height/, "the settings panel should cap its height");
+  // The panel floats over the chat: it must not sit in the page flow, or opening it moves the home screen.
+  assert.match(sidebarCss, /#settings-panel\s*\{[^}]*position: absolute/, "the settings panel should overlay the chat, not push it");
+  assert.match(sidebarCss, /#settings-panel\s*\{[^}]*top: var\(--header-height\)/, "and start right under the header");
+  assert.doesNotMatch(sidebarCss.match(/#settings-panel\s*\{[^}]*\}/)[0], /max-height/, "an overlay fills the space; it needs no height cap");
+  assert.match(sidebarCss, /\.header\s*\{[^}]*height: var\(--header-height\)/, "the header keeps the height the overlay is placed by");
+  // Firebase card sits directly under Generation, so related controls stay together.
+  assert.match(panel, /id="settings-generation-title"[\s\S]*?<section id="firebase-settings"[\s\S]*?id="settings-context-title"/,
+    "the Firebase AI Logic card belongs between Generation and Memory & context");
   assert.match(sidebarCss, /\.settings-scroll\s*\{[^}]*overflow-y: auto/, "the settings body should scroll");
   assert.match(sidebarJs, /modelStatusSpan\.className = "settings-status"/, "the Ollama model status should be styled by class");
   // Idle-unload and screenshot dropdowns share one two-column row; the hint sits below it.

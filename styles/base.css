@@ -15,6 +15,9 @@
   --border-subtle: hsla(230, 20%, 30%, 0.35);
   --border-focus:  hsla(260, 70%, 65%, 0.5);
 
+  /* Fixed so the settings overlay can sit exactly under the header. */
+  --header-height: 59px;
+
   /* Text */
   --text-primary:   hsl(220, 20%, 93%);
   --text-secondary: hsl(220, 15%, 60%);
@@ -131,6 +134,7 @@ html, body {
 
 /* ---------- APP LAYOUT ---------- */
 .app {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100vh;
@@ -150,12 +154,16 @@ html, body {
   border-bottom: 1px solid var(--border-subtle);
   flex-shrink: 0;
   z-index: 10;
+  box-sizing: border-box;
+  height: var(--header-height);
 }
-.header-left { display: flex; align-items: center; gap: 10px; }
+.header-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.header-text { min-width: 0; }
 
 .logo-mark svg { width: 30px; height: 30px; filter: drop-shadow(0 2px 8px hsla(260,80%,60%,0.3)); }
 
 .header-text h1 {
+  line-height: 1.2;
   font-size: 15px;
   font-weight: 700;
   letter-spacing: -0.02em;
@@ -167,10 +175,16 @@ html, body {
 .header-badge {
   display: inline-block;
   font-size: 10px;
+  line-height: 1.3;
   font-weight: 600;
   color: var(--text-muted);
   letter-spacing: 0.04em;
   text-transform: uppercase;
+  /* One line, so the header keeps the fixed height the settings overlay relies on. */
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .header-actions { display: flex; gap: 4px; }

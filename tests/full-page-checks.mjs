@@ -172,7 +172,7 @@ async function assertFailsAndRestores({ onCapture, signal, expected, message }) 
   // Firebase: one inlineData part per image.
   const sandbox = { window: {}, console };
   // firebase-backend.js reads these helpers at load time, as sidebar.html loads them before it.
-  for (const helper of ["firebase-prompt", "firebase-settings", "firebase-routing", "firebase-shrink", "firebase-help"]) {
+  for (const helper of ["firebase-prompt", "firebase-settings", "firebase-routing", "firebase-shrink", "firebase-help", "firebase-cloud-deadline", "firebase-device"]) {
     vm.runInNewContext(read(`providers/${helper}.js`), sandbox);
   }
   vm.runInNewContext(read("providers/firebase-backend.js"), sandbox);

@@ -20,7 +20,19 @@
   const REASONS = {
     none: "", tooLongForDevice: "too-long", tooLongAndCloudOff: "too-long-no-cloud", cloudFailed: "cloud-failed",
     shrunkOnDevice: "shrunk-on-device", // the long text was summarised on this device first (firebase-shrink.js)
+    cloudTimedOut: "cloud-timed-out",   // the cloud sent no text in time, so Nano answered (firebase-cloud-deadline.js)
   };
+
+  // Both mean: the user's cloud model did not answer this time.
+  function cloudDidNotAnswer(reason) {
+    return reason === REASONS.cloudFailed || reason === REASONS.cloudTimedOut;
+  }
+
+  // The footer's note after "Nano" when the user's cloud model did not answer.
+  function cloudStatusNote(reason) {
+    if (!cloudDidNotAnswer(reason)) return "";
+    return reason === REASONS.cloudTimedOut ? " (cloud too slow)" : " (cloud failed)";
+  }
 
   function estimateTokens(text) {
     return Math.ceil(String(text ?? "").length / CHARS_PER_TOKEN);
@@ -69,6 +81,14 @@
         title: `The cloud request to ${cloudModelId} failed, so Gemini Nano answered on this computer instead. ` +
           "Most often App Check rejected the request: register the panel's App Check debug token in the Firebase console " +
           "(the panel's console shows the exact error).",
+      };
+    }
+    if (onDevice && reason === REASONS.cloudTimedOut) {
+      return {
+        kind: "device",
+        label: "⚡ On-device · Gemini Nano · cloud too slow",
+        title: `${cloudModelId} sent no answer in time, so Gemini Nano answered on this computer instead. ` +
+          "Try again later, or pick another cloud model in the model menu.",
       };
     }
     if (onDevice && reason === REASONS.shrunkOnDevice) {
@@ -129,6 +149,8 @@
 
   window.MyLocalAIFirebaseRouting = {
     REASONS,
+    cloudDidNotAnswer,
+    cloudStatusNote,
     ON_DEVICE_CONTEXT_TOKENS,
     estimateTokens,
     fitsOnDevice,

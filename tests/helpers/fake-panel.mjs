@@ -127,7 +127,7 @@ export function bootPanel({ globals = {}, storage = {}, afterScripts = {}, stora
     },
     DOMParser: class { parseFromString() { return { body: { childNodes: [] }, documentElement: new FakeElement() }; } },
     requestAnimationFrame: (frame) => setImmediate(frame),
-    setTimeout, clearTimeout, AbortController, AbortSignal, TextDecoder, Blob, URL,
+    setTimeout, clearTimeout, AbortController, AbortSignal, DOMException, TextDecoder, Blob, URL,
     ...otherGlobals,
   });
   context.window = context;
